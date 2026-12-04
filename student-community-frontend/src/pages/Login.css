@@ -1,0 +1,183 @@
+
+.login-page {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  background: #ffffff;
+}
+
+/* Left Blue Panel */
+.login-left {
+  width: 45%;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 40px;
+  background: linear-gradient(145deg, #1939b8, #3657dc);
+  color: white;
+}
+
+.login-left-content {
+  width: 100%;
+  max-width: 420px;
+  text-align: center;
+}
+
+.login-cap {
+  font-size: 45px;
+  margin-bottom: 20px;
+}
+
+.login-left h1 {
+  font-size: 34px;
+  margin-bottom: 15px;
+  color: white;
+}
+
+.login-left p {
+  font-size: 16px;
+  line-height: 1.7;
+  color: #e0e7ff;
+}
+
+.login-students {
+  width: 100%;
+  max-width: 350px;
+  margin-top: 35px;
+  object-fit: contain;
+}
+
+/* Right White Panel */
+.login-right {
+  width: 55%;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 35px;
+}
+
+.login-form-container {
+  width: 100%;
+  max-width: 420px;
+}
+
+.login-form-container h2 {
+  color: #172554;
+  font-size: 25px;
+  margin-bottom: 45px;
+}
+
+.login-form-container form {
+  display: flex;
+  flex-direction: column;
+}
+
+.login-form-container form > label {
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+
+.login-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  height: 48px;
+  margin-bottom: 24px;
+  border: 1px solid #dbe1ee;
+  border-radius: 7px;
+}
+
+.login-input span {
+  color: #64748b;
+}
+
+.login-input input {
+  width: 100%;
+  border: none;
+  outline: none;
+  font-size: 14px;
+}
+
+.login-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+  font-size: 12px;
+}
+
+.login-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+}
+
+.login-options a,
+.signup-text a {
+  color: #6428e8;
+  text-decoration: none;
+}
+
+.login-form-container button {
+  width: 100%;
+  height: 48px;
+  border: none;
+  border-radius: 7px;
+  background: #6428e8;
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-form-container button:hover {
+  background: #5120c5;
+}
+
+.signup-text {
+  margin-top: 25px;
+  text-align: center;
+  color: #64748b;
+  font-size: 13px;
+}
+
+/* Mobile Layout */
+@media (max-width: 700px) {
+  .login-page {
+    flex-direction: column;
+  }
+
+  .login-left,
+  .login-right {
+    width: 100%;
+    min-height: auto;
+  }
+
+  .login-left {
+    padding: 30px 20px;
+  }
+
+  .login-left h1 {
+    font-size: 26px;
+  }
+
+  .login-students {
+    max-width: 220px;
+    margin-top: 20px;
+  }
+
+  .login-right {
+    padding: 35px 22px;
+  }
+
+  .login-form-container h2 {
+    margin-bottom: 30px;
+  }
+}
