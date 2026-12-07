@@ -1,73 +1,55 @@
-
 import { useState } from "react";
-import Header from "./components/Header";
+import Dashboard from "./pages/Dashboard";
+import CampusExplorer from "./pages/CampusExplorer";
 import Login from "./pages/Login";
-import "./components/Home.css";
+import Signup from "./pages/Signup";
 
 function App() {
-  const [showLogin, setShowLogin] = useState(false);
+  const [currentPage, setCurrentPage] = useState<
+    "dashboard" | "login" | "signup" | "campus"
+  >("dashboard");
 
-  if (showLogin) {
-    return <Login />;
+  const [isGuest, setIsGuest] = useState(false);
+
+  if (currentPage === "login") {
+    return (
+      <Login
+        onSignup={() => setCurrentPage("signup")}
+        onGuest={() => {
+          setIsGuest(true);
+          setCurrentPage("dashboard");
+        }}
+      />
+    );
+  }
+
+  if (currentPage === "signup") {
+    return (
+      <Signup onLogin={() => setCurrentPage("login")} />
+    );
+  }
+
+  if (currentPage === "campus") {
+    return (
+      <CampusExplorer
+        onLogout={() => {
+          setIsGuest(false);
+          setCurrentPage("login");
+        }}
+        onDashboard={() => setCurrentPage("dashboard")}
+        isGuest={isGuest}
+      />
+    );
   }
 
   return (
-    <>
-      <Header />
-
-      <main className="home-page">
-        <section className="welcome-banner">
-          <div className="welcome-content">
-            <h1>
-              Connect with students,
-              <br />
-              share knowledge and grow together.
-            </h1>
-
-            <p>
-              Join communities, discuss topics
-              and explore opportunities.
-            </p>
-
-            <button onClick={() => setShowLogin(true)}>
-              Get Started →
-            </button>
-          </div>
-
-          <div className="welcome-illustration">
-            <span>👩🏻‍💻</span>
-            <span>👨🏻‍🎓</span>
-            <span>👩🏽‍🎓</span>
-          </div>
-        </section>
-
-        <section className="quick-access">
-          <h2>Quick Access</h2>
-
-          <div className="access-cards">
-            <div className="access-card">
-              <span>💬</span>
-              <p>Chat</p>
-            </div>
-
-            <div className="access-card">
-              <span>👥</span>
-              <p>Communities</p>
-            </div>
-
-            <div className="access-card">
-              <span>📚</span>
-              <p>Resources</p>
-            </div>
-
-            <div className="access-card">
-              <span>🤖</span>
-              <p>AI Assistant</p>
-            </div>
-          </div>
-        </section>
-      </main>
-    </>
+    <Dashboard
+      onLogout={() => {
+        setIsGuest(false);
+        setCurrentPage("login");
+      }}
+      onCampusClick={() => setCurrentPage("campus")}
+    />
   );
 }
 
