@@ -4,9 +4,13 @@ import "./Dashboard.css";
 function Dashboard({
   onLogout,
   onCampusClick,
+  onCommunitiesClick,
+  onChatClick,
 }: {
   onLogout: () => void;
   onCampusClick: () => void;
+  onCommunitiesClick:() => void;
+  onChatClick:() => void;
 }) {
   return (
     <div className="dashboard-layout">
@@ -14,6 +18,8 @@ function Dashboard({
      <Sidebar
   onLogout={onLogout}
   onCampusClick={onCampusClick}
+  onCommunitiesClick={onCommunitiesClick}
+  onChatClick={onChatClick}
   activePage="dashboard"
 />
 

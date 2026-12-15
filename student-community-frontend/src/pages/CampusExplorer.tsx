@@ -5,6 +5,8 @@ import "./CampusExplorer.css";
 type CampusExplorerProps = {
   onLogout: () => void;
   onDashboard: () => void;
+  onCommunities:()=> void;
+  onChat:() => void;
   isGuest?: boolean;
 };
 
@@ -101,6 +103,8 @@ const studentProfiles = [
 function CampusExplorer({
   onLogout,
   onDashboard,
+  onCommunities,
+  onChat,
   isGuest = false,
 }: CampusExplorerProps) {
   const [search, setSearch] = useState("");
@@ -131,6 +135,7 @@ function CampusExplorer({
   onDashboardClick={() => {
     onDashboard();
   }}
+  onCommunitiesClick={onCommunities}
   activePage="campus"
 />
 
@@ -367,13 +372,7 @@ function CampusExplorer({
                   type="button"
                   className="community-arrow"
                   aria-label={`Explore ${community.name}`}
-                  onClick={() => {
-                    if (isGuest) {
-                      alert("Please create an account to join communities.");
-                    } else {
-                      alert("Community connection will be added with the backend.");
-                    }
-                  }}
+                  onClick={onCommunities}
                 >
                   →
                 </button>
