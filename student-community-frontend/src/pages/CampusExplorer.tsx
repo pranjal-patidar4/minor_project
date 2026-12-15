@@ -105,6 +105,7 @@ function CampusExplorer({
   onDashboard,
   onCommunities,
   onChat,
+  
   isGuest = false,
 }: CampusExplorerProps) {
   const [search, setSearch] = useState("");
@@ -136,6 +137,7 @@ function CampusExplorer({
     onDashboard();
   }}
   onCommunitiesClick={onCommunities}
+  onChatClick={onChat}
   activePage="campus"
 />
 
