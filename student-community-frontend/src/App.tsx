@@ -1,17 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Dashboard from "./pages/Dashboard";
 import CampusExplorer from "./pages/CampusExplorer";
 import Communities from "./pages/Communities";
 import Chat from "./pages/Chat";
+import AIAssistant  from "./pages/AIAssistant";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<
-    "dashboard" | "login" | "signup" | "campus" | "communities" | "chat"
+    "dashboard" | "login" | "signup" | "campus" | "communities" | "chat" |"ai-assistant"
   >("dashboard");
 
   const [isGuest, setIsGuest] = useState(false);
+
+  useEffect(() => {
+  const openAIAssistant = () => setCurrentPage("ai-assistant");
+
+  window.addEventListener("open-ai-assistant", openAIAssistant);
+
+  return () => {
+    window.removeEventListener("open-ai-assistant", openAIAssistant);
+  };
+}, []);
 
   const handleLogout = () => {
     setIsGuest(false);
@@ -68,6 +79,19 @@ function App() {
       />
     );
   }
+    
+    if (currentPage === "ai-assistant") {
+  return (
+    <AIAssistant
+      onLogout={handleLogout}
+      onDashboard={() => setCurrentPage("dashboard")}
+      onCampus={() => setCurrentPage("campus")}
+      onCommunities={() => setCurrentPage("communities")}
+      onChat={() => setCurrentPage("chat")}
+    />
+  );
+}
+
 
   return (
     <Dashboard

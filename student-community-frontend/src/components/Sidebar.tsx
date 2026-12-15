@@ -95,10 +95,16 @@ function Sidebar({
           <a href="/rooms" className="sidebar-link" onClick={(event) => event.preventDefault()}>
             <span>◉</span> Voice / Video Room
           </a>
-
-          <a href="/ai-assistant" className="sidebar-link" onClick={(event) => event.preventDefault()}>
-            <span>✧</span> AI Assistant
-          </a>
+<a
+  href="/ai-assistant"
+  className="sidebar-link"
+  onClick={(event) => {
+    event.preventDefault();
+    window.dispatchEvent(new Event("open-ai-assistant"));
+  }}
+>
+  <span>✧</span> AI Assistant
+</a>
 
           <a href="/admin" className="sidebar-link" onClick={(event) => event.preventDefault()}>
             <span>♧</span> Admin / Teacher
