@@ -12,4 +12,10 @@ httpx>=0.28.0
 google-genai
 python-dotenv
 rich
+<<<<<<< HEAD
 >>>>>>> 4ee984751e37d1db721dccfdadd13685587d1e78
+=======
+flask
+flask-cors
+gunicorn
+>>>>>>> 7f360363c20ec533fbbfb5d4361c3814d2e46eae
