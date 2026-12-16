@@ -1,3 +1,13 @@
+<<<<<<< HEAD
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.env
+uploads/
+.DS_Store
+=======
 # Ignore Node.js dependencies
 /node_modules/
 **/node_modules/
@@ -14,3 +24,4 @@
 .env.local
 __pycache__/
 *.pyc
+>>>>>>> 4ee984751e37d1db721dccfdadd13685587d1e78

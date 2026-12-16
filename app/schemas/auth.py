@@ -1,0 +1,94 @@
+import re
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+UserRole = Literal["member", "admin"]
+_USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+class RegisterRequest(BaseModel):
+    """Payload for registering a new user account."""
+
+    username: str = Field(..., min_length=3, max_length=30, examples=["alex_dev"])
+    email: EmailStr = Field(..., examples=["alex@example.com"])
+    password: str = Field(..., min_length=8, max_length=72, examples=["StrongPass123!"])
+    full_name: str | None = Field(default=None, max_length=100, examples=["Alex Rivera"])
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not _USERNAME_RE.match(cleaned):
+            raise ValueError(
+                "Username may only contain letters, numbers, underscores, and hyphens."
+            )
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 bytes.")
+        return value
+
+    @field_validator("full_name")
+    @classmethod
+    def clean_full_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class LoginRequest(BaseModel):
+    """Payload for authenticating with email and password."""
+
+    email: EmailStr = Field(..., examples=["alex@example.com"])
+    password: str = Field(..., min_length=1, examples=["StrongPass123!"])
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class UserResponse(BaseModel):
+    """Public representation of a user account."""
+
+    id: str
+    username: str
+    email: EmailStr
+    full_name: str | None = None
+    role: UserRole = "member"
+    is_active: bool = True
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "UserResponse":
+        return cls(
+            id=str(doc["_id"]),
+            username=doc["username"],
+            email=doc["email"],
+            full_name=doc.get("full_name"),
+            role=doc.get("role", "member"),
+            is_active=doc.get("is_active", True),
+            created_at=doc["created_at"],
+            updated_at=doc["updated_at"],
+        )
+
+
+class TokenResponse(BaseModel):
+    """JWT access token paired with the authenticated user profile."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse
