@@ -124,13 +124,6 @@ def test_students_and_chat_endpoints(client, fake_db) -> None:
     assert sent.json()["messages"][0]["text"] == "Hello from test"
 
 
-def test_ai_endpoint_handles_missing_key_gracefully(client) -> None:
-    resp = client.post("/ai/explain", json={"topic": "Binary Search"})
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "ok" in body
-
-
 def test_files_announcements_admin_and_profile_settings(client) -> None:
     headers = _auth_headers(client)
 

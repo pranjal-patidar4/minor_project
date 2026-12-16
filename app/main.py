@@ -6,7 +6,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.database import close_mongo_connection, connect_to_mongo, get_mongo_health
-from app.routers.ai import router as ai_router
 from app.routers.auth import router as auth_router
 from app.routers.platform import router as platform_router
 
@@ -40,7 +39,6 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(platform_router)
-app.include_router(ai_router)
 
 
 @app.get("/", tags=["Health"], summary="API root")

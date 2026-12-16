@@ -438,19 +438,3 @@ export async function seedPresentationDemoData(): Promise<SeedDemoResponse> {
     method: "POST",
   });
 }
-
-export async function askAIAssistant(
-  mode: "chat" | "explain" | "projects" | "quiz",
-  payload: { message?: string; topic?: string; level?: string }
-): Promise<{ ok: boolean; answer?: string; error?: string }> {
-  const endpointMap = {
-    chat: "/ai/chat",
-    explain: "/ai/explain",
-    projects: "/ai/projects",
-    quiz: "/ai/quiz",
-  };
-  return apiFetch<{ ok: boolean; answer?: string; error?: string }>(endpointMap[mode], {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}

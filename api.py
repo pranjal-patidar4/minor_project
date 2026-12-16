@@ -1,20 +1,36 @@
+import os
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 
-from features import explain_topic, generate_project_ideas, generate_quiz
+from features import (
+    chat_with_student,
+    explain_topic,
+    generate_project_ideas,
+    generate_quiz,
+)
 
 app = Flask(__name__)
 
 # Sirf yeh websites hamari API use kar sakti hain
-CORS(app, origins=[
+DEFAULT_ORIGINS = [
     "https://pranjal-patidar4.github.io",
     "http://localhost:5173",
+    "http://127.0.0.1:5173",
     "http://localhost:3000",
+    "http://127.0.0.1:3000",
     "http://127.0.0.1:5500",
-])
+]
+extra_origins = [
+    origin.strip()
+    for origin in os.getenv("AI_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+CORS(app, origins=DEFAULT_ORIGINS + extra_origins)
 
 VALID_LEVELS = ["beginner", "intermediate", "advanced"]
 MAX_LENGTH = 200
+MAX_CHAT_LENGTH = 500
 
 
 def get_topic():
@@ -36,6 +52,22 @@ def bad(message):
 @app.route("/")
 def home():
     return "Student AI Chatbot API chal raha hai"
+
+
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify({"ok": True, "status": "ok"})
+
+
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    data = request.get_json(silent=True) or {}
+    message = str(data.get("message") or data.get("topic") or "").strip()
+    if not message:
+        return bad("Sawal khaali nahi ho sakta.")
+    if len(message) > MAX_CHAT_LENGTH:
+        return bad("Sawal bahut lamba hai (maximum 500 characters).")
+    return send(chat_with_student(message))
 
 
 @app.route("/api/explain", methods=["POST"])
@@ -72,4 +104,5 @@ def quiz():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    port = int(os.getenv("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=os.getenv("FLASK_DEBUG", "true").lower() == "true")

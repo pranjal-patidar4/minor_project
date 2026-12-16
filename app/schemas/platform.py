@@ -23,23 +23,6 @@ class SendMessageRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
 
 
-class ExplainAIRequest(BaseModel):
-    topic: str = Field(..., min_length=1, max_length=200)
-
-
-class ProjectsAIRequest(BaseModel):
-    topic: str = Field(..., min_length=1, max_length=200)
-    level: Literal["beginner", "intermediate", "advanced"] = "beginner"
-
-
-class QuizAIRequest(BaseModel):
-    topic: str = Field(..., min_length=1, max_length=200)
-
-
-class ChatAIRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=1000)
-
-
 class CreateFileRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=160)
     subject: str = Field(..., min_length=2, max_length=80)

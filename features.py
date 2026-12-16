@@ -1,5 +1,10 @@
 from gemini_client import ask_gemini
-from prompts import EXPLAIN_PROMPT, PROJECT_PROMPT, QUIZ_PROMPT
+from prompts import CHAT_PROMPT, EXPLAIN_PROMPT, PROJECT_PROMPT, QUIZ_PROMPT
+
+
+def chat_with_student(question):
+    prompt = CHAT_PROMPT.format(question=question)
+    return ask_gemini(prompt)
 
 
 def explain_topic(topic):
