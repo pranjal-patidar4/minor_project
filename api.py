@@ -28,6 +28,14 @@ extra_origins = [
 ]
 CORS(app, origins=DEFAULT_ORIGINS + extra_origins)
 
+
+@app.after_request
+def add_private_network_header(response):
+    if request.headers.get("Access-Control-Request-Private-Network") == "true":
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
+
 VALID_LEVELS = ["beginner", "intermediate", "advanced"]
 MAX_LENGTH = 200
 MAX_CHAT_LENGTH = 500
