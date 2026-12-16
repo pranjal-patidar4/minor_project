@@ -1,3 +1,12 @@
+CHAT_PROMPT = """You are a friendly and helpful AI study assistant for college students.
+Answer the student's question clearly in simple language.
+Rules:
+- Keep the answer concise, practical, and easy to understand.
+- Do not use markdown symbols like ** or ###. Use plain text only.
+- Do not use LaTeX or $ symbols for formulas.
+Question: {question}
+"""
+
 EXPLAIN_PROMPT = """You are a friendly tutor for students.
 Explain the topic "{topic}" in very simple language, like you are talking to a beginner.
 Rules:
