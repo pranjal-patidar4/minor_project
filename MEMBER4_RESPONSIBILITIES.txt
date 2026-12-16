@@ -1,0 +1,49 @@
+MEMBER 4 - WORK RESPONSIBILITIES
+Student Communication Platform
+
+This file describes the responsibilities assigned to Member 4 for the
+Student Communication Platform project.
+
+1. DATABASE DESIGN
+   - Design the database structure.
+   - Plan tables or collections and their relationships.
+   - Identify the required keys and references between records.
+
+2. AUTHENTICATION
+   - Develop user signup and login functionality.
+   - Implement JWT-based authentication.
+   - Use password hashing to store passwords securely.
+
+3. AUTHORIZATION
+   - Manage user roles such as Student, Teacher, and Admin.
+   - Control what each role is allowed to access and do.
+
+4. WEBSOCKET
+   - Support real-time communication.
+   - Help users receive messages without refreshing the page.
+
+5. CHAT MANAGEMENT
+   - Support direct chat and group chat.
+   - Manage message storage and chat-related data.
+
+6. FILE MANAGEMENT
+   - Support uploading and downloading files.
+   - Handle file types such as PDF, DOCX, and PPTX.
+
+7. NOTIFICATIONS
+   - Manage notifications for users.
+   - Track unread notification counts.
+
+8. COLLEGE STRUCTURE
+   - Organize college-related information.
+   - Manage colleges, departments, classes, and subjects.
+
+9. SECURITY
+   - Apply API permissions and validation.
+   - Control access to protected features and data.
+
+10. BACKEND INTEGRATION
+    - Connect APIs with the database.
+    - Support integration with the LLM (Large Language Model).
+
+END OF MEMBER 4 RESPONSIBILITIES
