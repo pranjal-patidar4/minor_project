@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pymongo>=4.10.0
@@ -7,3 +8,8 @@ pyjwt>=2.10.0
 bcrypt>=4.2.0
 pytest>=8.3.0
 httpx>=0.28.0
+=======
+google-genai
+python-dotenv
+rich
+>>>>>>> 4ee984751e37d1db721dccfdadd13685587d1e78

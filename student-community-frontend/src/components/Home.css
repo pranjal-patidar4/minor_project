@@ -1,0 +1,134 @@
+
+.home-page {
+  width: 100%;
+  padding: 20px;
+  background-color: #f5f7ff;
+}
+
+/* Welcome Banner */
+.welcome-banner {
+  min-height: 280px;
+  padding: 35px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #172f91, #2563eb, #60a5fa);
+  color: white;
+}
+
+.welcome-content {
+  max-width: 65%;
+}
+
+.welcome-content h1 {
+  color: white;
+  font-size: 30px;
+  line-height: 1.4;
+  font-weight: 700;
+  margin-bottom: 15px;
+}
+
+.welcome-content p {
+  color: #e0eaff;
+  font-size: 14px;
+  margin-bottom: 22px;
+}
+
+.welcome-content button {
+  padding: 12px 20px;
+  border: none;
+  border-radius: 7px;
+  background-color: #6d28d9;
+  color: white;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* Welcome Illustration */
+.welcome-illustration {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.welcome-illustration span {
+  font-size: 55px;
+}
+
+/* Quick Access */
+.quick-access {
+  margin-top: 22px;
+}
+
+.quick-access h2 {
+  font-size: 20px;
+  color: #172554;
+  margin-bottom: 14px;
+}
+
+.access-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 15px;
+}
+
+.access-card {
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  background-color: white;
+  border: 1px solid #e0e7ff;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(30, 64, 175, 0.08);
+  cursor: pointer;
+}
+
+.access-card span {
+  font-size: 25px;
+}
+
+.access-card p {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.access-card:hover {
+  border-color: #6366f1;
+  transform: translateY(-3px);
+}
+
+/* Mobile Layout */
+@media (max-width: 650px) {
+  .home-page {
+    padding: 12px;
+  }
+
+  .welcome-banner {
+    padding: 22px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 20px;
+  }
+
+  .welcome-content {
+    max-width: 100%;
+  }
+
+  .welcome-content h1 {
+    font-size: 23px;
+  }
+
+  .welcome-illustration span {
+    font-size: 38px;
+  }
+
+  .access-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

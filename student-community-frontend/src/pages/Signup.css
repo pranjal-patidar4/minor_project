@@ -1,0 +1,86 @@
+/* =================================
+   SIGNUP PAGE
+================================= */
+
+.signup-right {
+  padding-top: 30px;
+  padding-bottom: 30px;
+}
+
+.signup-form-container {
+  max-width: 520px;
+}
+
+.signup-heading {
+  margin-bottom: 27px;
+}
+
+.signup-heading h2 {
+  font-size: 36px;
+}
+
+.signup-page .login-field {
+  margin-bottom: 19px;
+}
+
+.signup-page .login-field label {
+  margin-bottom: 8px;
+}
+
+.signup-page .login-input {
+  height: 55px;
+}
+
+.signup-page .login-input input {
+  font-size: 15px;
+}
+
+.signup-submit {
+  margin-top: 8px;
+  height: 58px;
+}
+
+.signup-page .login-register {
+  margin-top: 23px;
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+  .signup-right {
+    padding: 28px;
+  }
+
+  .signup-form-container {
+    max-width: 480px;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 650px) {
+  .signup-right {
+    min-height: auto;
+    padding: 40px 25px;
+  }
+
+  .signup-heading {
+    margin-bottom: 25px;
+  }
+
+  .signup-heading h2 {
+    font-size: 29px;
+  }
+
+  .signup-page .login-field {
+    margin-bottom: 19px;
+  }
+
+  .signup-page .login-input {
+    height: 54px;
+  }
+
+  .signup-submit {
+    height: 55px;
+  }
+}
