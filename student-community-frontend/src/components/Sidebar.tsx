@@ -7,7 +7,8 @@ type SidebarProps = {
   onCampusClick?: () => void;
   onCommunitiesClick?: () => void;
   onChatClick?: () => void;
-  activePage?: "dashboard" | "campus" | "communities" | "chat";
+  onProfileClick?: () => void;
+  activePage?: "dashboard" | "campus" | "communities" | "chat" | "profile";
 };
 
 function Sidebar({
@@ -16,6 +17,7 @@ function Sidebar({
   onCampusClick,
   onCommunitiesClick,
   onChatClick,
+  onProfileClick,
   activePage = "dashboard",
 }: SidebarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -45,72 +47,56 @@ function Sidebar({
 
         <nav className="sidebar-menu">
           <a href="/dashboard" className={`sidebar-link ${activePage === "dashboard" ? "active" : ""}`}
-            onClick={(event) => {
-              event.preventDefault();
-              closeMenu();
-              onDashboardClick?.();
-            }}>
+            onClick={(e) => { e.preventDefault(); closeMenu(); onDashboardClick?.(); }}>
             <span>⌂</span> Dashboard
           </a>
 
           <a href="/campus" className={`sidebar-link ${activePage === "campus" ? "active" : ""}`}
-            onClick={(event) => {
-              event.preventDefault();
-              closeMenu();
-              onCampusClick?.();
-            }}>
+            onClick={(e) => { e.preventDefault(); closeMenu(); onCampusClick?.(); }}>
             <span>▦</span> Campus Explorer
           </a>
 
           <a href="/communities" className={`sidebar-link ${activePage === "communities" ? "active" : ""}`}
-            onClick={(event) => {
-              event.preventDefault();
-              closeMenu();
-              onCommunitiesClick?.();
-            }}>
+            onClick={(e) => { e.preventDefault(); closeMenu(); onCommunitiesClick?.(); }}>
             <span>♧</span> Communities
           </a>
 
           <a href="/chat" className={`sidebar-link ${activePage === "chat" ? "active" : ""}`}
-            onClick={(event) => {
-              event.preventDefault();
-              closeMenu();
-              onChatClick?.();
-            }}>
+            onClick={(e) => { e.preventDefault(); closeMenu(); onChatClick?.(); }}>
             <span>▤</span> Direct / Group Chat
           </a>
 
-          <a href="/files" className="sidebar-link" onClick={(event) => event.preventDefault()}>
+          <a href="/files" className="sidebar-link" onClick={(e) => e.preventDefault()}>
             <span>▣</span> Files / Notes
           </a>
 
-          <a href="/profile" className="sidebar-link" onClick={(event) => event.preventDefault()}>
+          <a href="/profile" className={`sidebar-link ${activePage === "profile" ? "active" : ""}`}
+            onClick={(e) => { e.preventDefault(); closeMenu(); onProfileClick?.(); }}>
             <span>♙</span> Student Profile
           </a>
 
-          <a href="/announcements" className="sidebar-link" onClick={(event) => event.preventDefault()}>
+          <a href="/announcements" className="sidebar-link" onClick={(e) => e.preventDefault()}>
             <span>♢</span> Announcements
           </a>
 
-          <a href="/rooms" className="sidebar-link" onClick={(event) => event.preventDefault()}>
+          <a href="/rooms" className="sidebar-link" onClick={(e) => e.preventDefault()}>
             <span>◉</span> Voice / Video Room
           </a>
-<a
-  href="/ai-assistant"
-  className="sidebar-link"
-  onClick={(event) => {
-    event.preventDefault();
-    window.dispatchEvent(new Event("open-ai-assistant"));
-  }}
->
-  <span>✧</span> AI Assistant
-</a>
 
-          <a href="/admin" className="sidebar-link" onClick={(event) => event.preventDefault()}>
+          <a href="/ai-assistant" className="sidebar-link"
+            onClick={(e) => {
+              e.preventDefault();
+              closeMenu();
+              window.dispatchEvent(new Event("open-ai-assistant"));
+            }}>
+            <span>✧</span> AI Assistant
+          </a>
+
+          <a href="/admin" className="sidebar-link" onClick={(e) => e.preventDefault()}>
             <span>♧</span> Admin / Teacher
           </a>
 
-          <a href="/settings" className="sidebar-link" onClick={(event) => event.preventDefault()}>
+          <a href="/settings" className="sidebar-link" onClick={(e) => e.preventDefault()}>
             <span>⚙</span> Settings
           </a>
         </nav>

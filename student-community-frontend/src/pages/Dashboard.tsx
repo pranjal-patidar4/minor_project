@@ -6,11 +6,13 @@ function Dashboard({
   onCampusClick,
   onCommunitiesClick,
   onChatClick,
+  onProfileClick,
 }: {
   onLogout: () => void;
   onCampusClick: () => void;
   onCommunitiesClick:() => void;
   onChatClick:() => void;
+  onProfileClick:() => void;
 }) {
   return (
     <div className="dashboard-layout">
@@ -20,6 +22,7 @@ function Dashboard({
   onCampusClick={onCampusClick}
   onCommunitiesClick={onCommunitiesClick}
   onChatClick={onChatClick}
+  onProfileClick={onProfileClick}
   activePage="dashboard"
 />
 
