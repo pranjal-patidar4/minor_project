@@ -203,3 +203,126 @@ def test_seed_presentation_demo_data_is_idempotent(client) -> None:
     second = client.post("/admin/seed-demo")
     assert second.status_code == 200
     assert second.json()["inserted"]["students"] == 0
+
+
+def test_create_student_and_universities_breakdown(client, fake_db) -> None:
+    fake_db["universities"].docs.append(
+        {
+            "id": 1,
+            "name": "Acropolis Institute",
+            "short": "AI",
+            "location": "Indore",
+            "type": "Private Institute",
+            "color": "acropolis",
+            "description": "Engineering campus",
+        }
+    )
+
+    created = client.post(
+        "/students",
+        json={
+            "name": "Sneha Tiwari",
+            "college": "Acropolis Institute",
+            "department": "Computer Science",
+            "year": "2nd Year",
+            "skills": ["Python", "MongoDB"],
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["name"] == "Sneha Tiwari"
+
+    universities = client.get("/universities")
+    assert universities.status_code == 200
+    uni = universities.json()[0]
+    assert uni["totalStudentsInDirectory"] == 1
+    assert uni["totalBranches"] >= 4
+    assert uni["yearCounts"]["2nd Year"] == 1
+    cs_dept = next(d for d in uni["departments"] if d["name"] == "Computer Science")
+    assert cs_dept["studentCount"] == 1
+    assert cs_dept["students"][0]["name"] == "Sneha Tiwari"
+
+
+def test_two_user_direct_chat_flow(client) -> None:
+    user1 = client.post(
+        "/auth/register",
+        json={
+            "username": "aarav_chat",
+            "email": "aarav.chat@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Aarav Chat",
+        },
+    )
+    user2 = client.post(
+        "/auth/register",
+        json={
+            "username": "priya_chat",
+            "email": "priya.chat@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Priya Chat",
+        },
+    )
+    h1 = {"Authorization": f"Bearer {user1.json()['access_token']}"}
+    h2 = {"Authorization": f"Bearer {user2.json()['access_token']}"}
+
+    found = client.get("/chats/users?search=priya", headers=h1)
+    assert found.status_code == 200
+    assert len(found.json()) == 1
+    assert found.json()[0]["email"] == "priya.chat@campus.edu"
+
+    conv = client.post(
+        "/chats",
+        headers=h1,
+        json={"name": "Priya Chat", "type": "direct", "participantEmail": "priya.chat@campus.edu"},
+    )
+    assert conv.status_code == 201
+    conv_id = conv.json()["id"]
+
+    msg1 = client.post(f"/chats/{conv_id}/messages", headers=h1, json={"text": "Hi Priya!"})
+    assert msg1.status_code == 201
+    assert msg1.json()["messages"][0]["sent"] is True
+
+    priya_list = client.get("/chats", headers=h2)
+    assert priya_list.status_code == 200
+    shared = next(c for c in priya_list.json() if c["id"] == conv_id)
+    assert shared["name"] == "Aarav Chat"
+    assert shared["messages"][0]["sent"] is False
+    assert shared["messages"][0]["sender"] == "Aarav Chat"
+
+
+def test_private_group_creation_and_add_members(client) -> None:
+    u1 = client.post(
+        "/auth/register",
+        json={"username": "g_user1", "email": "g1@campus.edu", "password": "StrongPass123!", "full_name": "G One"},
+    )
+    u2 = client.post(
+        "/auth/register",
+        json={"username": "g_user2", "email": "g2@campus.edu", "password": "StrongPass123!", "full_name": "G Two"},
+    )
+    u3 = client.post(
+        "/auth/register",
+        json={"username": "g_user3", "email": "g3@campus.edu", "password": "StrongPass123!", "full_name": "G Three"},
+    )
+    h1 = {"Authorization": f"Bearer {u1.json()['access_token']}"}
+    h2 = {"Authorization": f"Bearer {u2.json()['access_token']}"}
+    h3 = {"Authorization": f"Bearer {u3.json()['access_token']}"}
+
+    grp = client.post(
+        "/chats",
+        headers=h1,
+        json={"name": "Mini Project Squad", "type": "groups", "participantEmails": ["g2@campus.edu"]},
+    )
+    assert grp.status_code == 201
+    grp_id = grp.json()["id"]
+    assert grp.json()["status"] == "2 members"
+
+    assert any(c["id"] == grp_id for c in client.get("/chats", headers=h2).json())
+    assert not any(c["id"] == grp_id for c in client.get("/chats", headers=h3).json())
+
+    added = client.post(
+        f"/chats/{grp_id}/members",
+        headers=h1,
+        json={"participantEmails": ["g3@campus.edu"]},
+    )
+    assert added.status_code == 200
+    assert added.json()["status"] == "3 members"
+    assert any(c["id"] == grp_id for c in client.get("/chats", headers=h3).json())

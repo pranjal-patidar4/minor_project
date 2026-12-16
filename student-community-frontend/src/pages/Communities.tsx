@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
 import {
   addDiscussionReply,
@@ -88,13 +88,14 @@ function Communities({
   );
   const [replyText, setReplyText] = useState("");
   const [actionError, setActionError] = useState("");
-  const workspaceRef = useRef<HTMLElement | null>(null);
+  const [viewMode, setViewMode] = useState<"list" | "detail">("list");
 
   const handleSelectCommunity = (communityId: number) => {
     setSelectedId(communityId);
     setActiveTab("discussions");
     setExpandedDiscussionId(null);
-    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setViewMode("detail");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const applyCommunitiesResult = (data: Community[]) => {
@@ -251,7 +252,10 @@ function Communities({
         onLogout={onLogout}
         onDashboardClick={onDashboard}
         onCampusClick={onCampus}
-        onCommunitiesClick={() => setSelectedId(communities[0]?.id ?? 1)}
+        onCommunitiesClick={() => {
+          setViewMode("list");
+          setSelectedId(communities[0]?.id ?? 1);
+        }}
         onChatClick={onChat}
         activePage="communities"
       />
@@ -300,7 +304,9 @@ function Communities({
           </div>
         </header>
 
-        <section className="communities-hero">
+        {viewMode === "list" ? (
+          <>
+            <section className="communities-hero">
           <div className="communities-hero-content">
             <span className="communities-hero-tag">
               <span /> YOUR STUDENT NETWORK
@@ -449,8 +455,7 @@ function Communities({
                       handleSelectCommunity(community.id);
                     }}
                   >
-                    {selectedId === community.id ? "Viewing Community" : "View Community"}{" "}
-                    <span>{selectedId === community.id ? "✓" : "→"}</span>
+                    View Community <span>→</span>
                   </button>
                 </div>
               </article>
@@ -473,9 +478,23 @@ function Communities({
               </button>
             </div>
           )}
-        </section>
-
-        <section className="community-workspace" ref={workspaceRef}>
+            </section>
+          </>
+        ) : (
+        <section className="community-workspace" style={{ marginTop: "8px" }}>
+          <div style={{ marginBottom: "16px" }}>
+            <button
+              type="button"
+              className="community-view-button"
+              style={{ width: "auto", padding: "9px 16px", gap: "8px" }}
+              onClick={() => {
+                setViewMode("list");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              <span>←</span> Back to Communities
+            </button>
+          </div>
           <div className="communities-section-heading workspace-heading">
             <div>
               <span className="communities-eyebrow">COMMUNITY SPACE</span>
@@ -880,6 +899,7 @@ function Communities({
             </aside>
           </div>
         </section>
+        )}
 
         <footer className="communities-footer">
           <span>Student Community Platform</span>

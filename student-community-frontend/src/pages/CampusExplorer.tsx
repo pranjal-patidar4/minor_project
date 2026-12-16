@@ -66,7 +66,6 @@ function CampusExplorer({
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
-  const [selectedUniversity, setSelectedUniversity] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -95,9 +94,11 @@ function CampusExplorer({
     });
   }, [universities, search]);
 
-  const selected = universities.find(
-    (university) => university.id === selectedUniversity
-  );
+  const openUniversityPage = (universityId: number) => {
+    window.dispatchEvent(
+      new CustomEvent("open-university", { detail: universityId })
+    );
+  };
 
   const displayName =
     currentUser?.full_name ||
@@ -246,7 +247,12 @@ function CampusExplorer({
                 return true;
               })
               .map((university) => (
-                <article className="university-card" key={university.id}>
+                <article
+                  className="university-card"
+                  key={university.id}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => openUniversityPage(university.id)}
+                >
                   <div className={`university-card-cover ${university.color}`}>
                     <div className="university-monogram">{university.short}</div>
                     <span className="university-card-type">{university.type}</span>
@@ -275,7 +281,10 @@ function CampusExplorer({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSelectedUniversity(university.id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openUniversityPage(university.id);
+                        }}
                       >
                         Explore <span>→</span>
                       </button>
@@ -296,23 +305,6 @@ function CampusExplorer({
             </div>
           )}
         </section>
-
-        {/* Selected University Details */}
-        {selected && (
-          <section className="campus-selected-detail">
-            <div>
-              <span className="campus-eyebrow">SELECTED INSTITUTE</span>
-              <h2>{selected.name}</h2>
-              <p>
-                {selected.location} · {selected.type}
-              </p>
-              <small>{selected.description}</small>
-            </div>
-            <button type="button" onClick={() => setSelectedUniversity(null)}>
-              Close ×
-            </button>
-          </section>
-        )}
 
         {/* Communities */}
         <section className="campus-discovery-section">

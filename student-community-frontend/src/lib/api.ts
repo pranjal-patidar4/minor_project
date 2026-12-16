@@ -5,14 +5,15 @@ export const API_BASE_URL =
 const TOKEN_STORAGE_KEY = "sc_access_token";
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
 export function setStoredToken(token: string | null): void {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
   if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
   } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
   }
 }
 
@@ -137,6 +138,17 @@ export type ChatMessage = {
   time: string;
   sent: boolean;
   sender?: string;
+  senderEmail?: string | null;
+};
+
+export type ChatMember = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  initials: string;
+  college: string;
+  department: string;
 };
 
 export type Conversation = {
@@ -145,12 +157,29 @@ export type Conversation = {
   initials: string;
   type: "direct" | "groups";
   status: string;
+  participants?: string[];
   messages: ChatMessage[];
 };
 
 export type CampusData = {
   universities: University[];
   communities: Community[];
+  students: Student[];
+};
+
+export type UniversityDepartment = {
+  name: string;
+  studentCount: number;
+  years: Record<string, number>;
+  students: Student[];
+};
+
+export type UniversityDetail = University & {
+  totalBranches: number;
+  years: string[];
+  yearCounts: Record<string, number>;
+  totalStudentsInDirectory: number;
+  departments: UniversityDepartment[];
   students: Student[];
 };
 
@@ -282,6 +311,32 @@ export async function fetchStudents(filters?: {
   return apiFetch<Student[]>(`/students${query ? `?${query}` : ""}`);
 }
 
+export async function createStudentProfile(payload: {
+  name: string;
+  college: string;
+  department: string;
+  year: string;
+  skills: string[];
+  about?: string;
+  github?: string;
+}): Promise<Student> {
+  return apiFetch<Student>("/students", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchUniversitiesWithStudents(): Promise<UniversityDetail[]> {
+  return apiFetch<UniversityDetail[]>("/universities");
+}
+
+export async function fetchChatUsers(search = ""): Promise<ChatMember[]> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  const query = params.toString();
+  return apiFetch<ChatMember[]>(`/chats/users${query ? `?${query}` : ""}`);
+}
+
 export async function fetchConversations(): Promise<Conversation[]> {
   return apiFetch<Conversation[]>("/chats");
 }
@@ -290,10 +345,22 @@ export async function createConversation(payload: {
   name: string;
   type: "direct" | "groups";
   status?: string;
+  participantEmail?: string;
+  participantEmails?: string[];
 }): Promise<Conversation> {
   return apiFetch<Conversation>("/chats", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function addGroupMembers(
+  conversationId: number,
+  participantEmails: string[]
+): Promise<Conversation> {
+  return apiFetch<Conversation>(`/chats/${conversationId}/members`, {
+    method: "POST",
+    body: JSON.stringify({ participantEmails }),
   });
 }
 

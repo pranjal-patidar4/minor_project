@@ -6,6 +6,7 @@ import Chat from "./pages/Chat";
 import AIAssistant from "./pages/AIAssistant";
 import StudentProfile from "./pages/StudentProfile";
 import StudentDetail from "./pages/StudentDetail";
+import Universities from "./pages/Universities";
 import FilesNotes from "./pages/FilesNotes";
 import Announcements from "./pages/Announcements";
 import AdminPanel from "./pages/AdminPanel";
@@ -25,6 +26,7 @@ type Page =
   | "login"
   | "signup"
   | "campus"
+  | "universities"
   | "communities"
   | "chat"
   | "files"
@@ -42,6 +44,8 @@ function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isGuest, setIsGuest] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [studentBackPage, setStudentBackPage] = useState<"profile" | "universities">("profile");
+  const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(null);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -65,13 +69,20 @@ function App() {
       const page = (event as CustomEvent<Page>).detail;
       if (page) setCurrentPage(page);
     };
+    const openUniversity = (event: Event) => {
+      const uniId = (event as CustomEvent<number>).detail;
+      if (uniId) setSelectedUniversityId(uniId);
+      setCurrentPage("universities");
+    };
 
     window.addEventListener("open-ai-assistant", openAIAssistant);
     window.addEventListener("navigate-page", navigatePage);
+    window.addEventListener("open-university", openUniversity);
 
     return () => {
       window.removeEventListener("open-ai-assistant", openAIAssistant);
       window.removeEventListener("navigate-page", navigatePage);
+      window.removeEventListener("open-university", openUniversity);
     };
   }, []);
 
@@ -98,6 +109,7 @@ function App() {
           isVisible={currentPage === "profile"}
           onViewStudent={(student) => {
             setSelectedStudent(student);
+            setStudentBackPage("profile");
             setCurrentPage("student-detail");
           }}
           onLogout={handleLogout}
@@ -111,7 +123,7 @@ function App() {
         {currentPage === "student-detail" && selectedStudent && (
           <StudentDetail
             student={selectedStudent}
-            onBack={() => setCurrentPage("profile")}
+            onBack={() => setCurrentPage(studentBackPage)}
             onLogout={handleLogout}
             onDashboard={() => setCurrentPage("dashboard")}
             onCampus={() => setCurrentPage("campus")}
@@ -161,6 +173,26 @@ function App() {
     );
   }
 
+  if (currentPage === "universities") {
+    return (
+      <Universities
+        initialUniversityId={selectedUniversityId}
+        onBackToCampus={() => setCurrentPage("campus")}
+        onViewStudent={(student) => {
+          setSelectedStudent(student);
+          setStudentBackPage("universities");
+          setCurrentPage("student-detail");
+        }}
+        onLogout={handleLogout}
+        onDashboard={() => setCurrentPage("dashboard")}
+        onCampus={() => setCurrentPage("campus")}
+        onCommunities={() => setCurrentPage("communities")}
+        onChat={() => setCurrentPage("chat")}
+        onProfile={() => setCurrentPage("profile")}
+      />
+    );
+  }
+
   if (currentPage === "communities") {
     return (
       <Communities
@@ -181,6 +213,7 @@ function App() {
         onDashboard={() => setCurrentPage("dashboard")}
         onCampus={() => setCurrentPage("campus")}
         onCommunities={() => setCurrentPage("communities")}
+        currentUser={currentUser}
       />
     );
   }

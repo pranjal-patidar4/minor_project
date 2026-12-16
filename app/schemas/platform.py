@@ -17,6 +17,12 @@ class CreateConversationRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     type: Literal["direct", "groups"] = "direct"
     status: str = Field(default="Student", max_length=40)
+    participantEmail: str | None = Field(default=None, max_length=160)
+    participantEmails: list[str] = Field(default_factory=list)
+
+
+class AddGroupMembersRequest(BaseModel):
+    participantEmails: list[str] = Field(..., min_length=1)
 
 
 class SendMessageRequest(BaseModel):
@@ -45,4 +51,21 @@ class CreateEventRequest(BaseModel):
 
 class UpdateUserRoleRequest(BaseModel):
     role: Literal["member", "admin"]
+
+
+class ProjectItem(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    tech: str = Field(default="", max_length=120)
+
+
+class CreateStudentRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    college: str = Field(..., min_length=2, max_length=120)
+    department: str = Field(..., min_length=2, max_length=120)
+    year: str = Field(..., min_length=2, max_length=40)
+    skills: list[str] = Field(default_factory=list)
+    about: str | None = Field(default=None, max_length=600)
+    github: str | None = Field(default=None, max_length=300)
+    projects: list[ProjectItem] = Field(default_factory=list)
+    achievements: list[str] = Field(default_factory=list)
 

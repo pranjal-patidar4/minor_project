@@ -8,12 +8,14 @@ from app.core.database import get_database
 from app.core.security import get_current_user, get_optional_current_user
 from app.schemas.auth import UserResponse
 from app.schemas.platform import (
+    AddGroupMembersRequest,
     CreateAnnouncementRequest,
     CreateConversationRequest,
     CreateDiscussionRequest,
     CreateEventRequest,
     CreateFileRequest,
     CreateReplyRequest,
+    CreateStudentRequest,
     SendMessageRequest,
     UpdateUserRoleRequest,
 )
@@ -258,6 +260,37 @@ async def list_students(
     return results
 
 
+@router.post("/students", status_code=status.HTTP_201_CREATED, summary="Create a new student profile")
+async def create_student(
+    payload: CreateStudentRequest,
+    current_user: UserResponse | None = Depends(get_optional_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    students = db["students"]
+    existing = await students.find({}, {"_id": 0}).sort("id", 1).to_list(500)
+    next_id = max((int(s.get("id", 0)) for s in existing), default=0) + 1
+
+    cleaned_skills = [skill.strip() for skill in payload.skills if skill.strip()]
+    cleaned_achievements = [item.strip() for item in payload.achievements if item.strip()]
+    doc = {
+        "id": next_id,
+        "name": payload.name.strip(),
+        "initials": _initials(payload.name),
+        "college": payload.college.strip(),
+        "department": payload.department.strip(),
+        "year": payload.year.strip(),
+        "skills": cleaned_skills or ["Student"],
+        "about": (payload.about or "").strip() or None,
+        "github": (payload.github or "").strip() or None,
+        "projects": [project.model_dump() for project in payload.projects],
+        "achievements": cleaned_achievements,
+        "createdBy": current_user.username if current_user else "campus",
+    }
+    await students.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
 @router.get("/students/{student_id}", summary="Get student profile by ID")
 async def get_student(student_id: int, db=Depends(get_database)) -> dict[str, Any]:
     student = await db["students"].find_one({"id": student_id}, {"_id": 0})
@@ -266,9 +299,164 @@ async def get_student(student_id: int, db=Depends(get_database)) -> dict[str, An
     return student
 
 
+_UNIVERSITY_DEFAULT_BRANCHES: dict[str, list[str]] = {
+    "Acropolis Institute": [
+        "Computer Science",
+        "Information Technology",
+        "Electronics & Communication",
+        "Mechanical Engineering",
+    ],
+    "Devi Ahilya Vishwavidyalaya": [
+        "Computer Science",
+        "Information Technology",
+        "Data Science",
+        "Management Studies",
+    ],
+    "IIT Indore": [
+        "Computer Science",
+        "Electrical Engineering",
+        "Mechanical Engineering",
+        "Civil Engineering",
+    ],
+    "IIM Indore": [
+        "Management",
+        "Information Technology",
+        "Business Analytics",
+        "Finance & Economics",
+    ],
+}
+
+_STANDARD_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
+
+
+@router.get("/universities", summary="List universities with branches, years, and students by department")
+async def list_universities_with_students(db=Depends(get_database)) -> list[dict[str, Any]]:
+    universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
+    students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(500)
+
+    enriched: list[dict[str, Any]] = []
+    for uni in universities:
+        uni_name = str(uni.get("name", ""))
+        uni_short = str(uni.get("short", ""))
+        aliases = {uni_name.strip().lower(), uni_short.strip().lower()}
+
+        matched_students = [
+            student
+            for student in students
+            if str(student.get("college", "")).strip().lower() in aliases
+        ]
+
+        dept_map: dict[str, list[dict[str, Any]]] = {
+            branch: [] for branch in _UNIVERSITY_DEFAULT_BRANCHES.get(uni_name, [])
+        }
+        year_counts: dict[str, int] = {year: 0 for year in _STANDARD_YEARS}
+
+        for student in matched_students:
+            dept = str(student.get("department") or "General").strip()
+            dept_map.setdefault(dept, []).append(student)
+            yr = str(student.get("year") or "").strip()
+            if yr:
+                year_counts[yr] = year_counts.get(yr, 0) + 1
+
+        departments = []
+        for dept_name, dept_students in dept_map.items():
+            dept_years: dict[str, int] = {}
+            for st in dept_students:
+                st_yr = str(st.get("year") or "Unspecified")
+                dept_years[st_yr] = dept_years.get(st_yr, 0) + 1
+            departments.append(
+                {
+                    "name": dept_name,
+                    "studentCount": len(dept_students),
+                    "years": dept_years,
+                    "students": dept_students,
+                }
+            )
+
+        item = dict(uni)
+        item["totalBranches"] = len(departments)
+        item["years"] = list(year_counts.keys())
+        item["yearCounts"] = year_counts
+        item["totalStudentsInDirectory"] = len(matched_students)
+        item["departments"] = departments
+        item["students"] = matched_students
+        enriched.append(item)
+
+    return enriched
+
+
+def _serialize_chat(doc: dict[str, Any], current_user: UserResponse | None) -> dict[str, Any]:
+    item = dict(doc)
+    item.pop("_id", None)
+    user_email = current_user.email if current_user else None
+
+    profiles = item.get("participantProfiles") or []
+    if item.get("type") == "direct" and user_email and profiles:
+        other = next((p for p in profiles if p.get("email") != user_email), None)
+        if other:
+            item["name"] = other.get("name") or item.get("name", "Student")
+            item["initials"] = other.get("initials") or _initials(item["name"])
+
+    serialized_messages = []
+    for msg in item.get("messages") or []:
+        m = dict(msg)
+        if user_email and m.get("senderEmail"):
+            m["sent"] = m["senderEmail"] == user_email
+        serialized_messages.append(m)
+    item["messages"] = serialized_messages
+    return item
+
+
+@router.get("/chats/users", summary="Search registered members to start a direct chat")
+async def list_chat_users(
+    search: str = Query(default=""),
+    current_user: UserResponse | None = Depends(get_optional_current_user),
+    db=Depends(get_database),
+) -> list[dict[str, Any]]:
+    docs = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
+    term = search.strip().lower()
+    results = []
+    for doc in docs:
+        email = str(doc.get("email", ""))
+        if current_user and email == current_user.email:
+            continue
+        name = str(doc.get("full_name") or doc.get("username") or "Student")
+        username = str(doc.get("username") or "")
+        college = str(doc.get("college") or "")
+        department = str(doc.get("department") or "")
+        if term:
+            haystack = f"{name} {username} {email} {college} {department}".lower()
+            if term not in haystack:
+                continue
+        results.append(
+            {
+                "id": str(doc["_id"]),
+                "name": name,
+                "username": username,
+                "email": email,
+                "initials": _initials(name),
+                "college": college,
+                "department": department,
+            }
+        )
+    return results
+
+
 @router.get("/chats", summary="List direct and group conversations")
-async def list_conversations(db=Depends(get_database)) -> list[dict[str, Any]]:
-    return await db["conversations"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
+async def list_conversations(
+    current_user: UserResponse | None = Depends(get_optional_current_user),
+    db=Depends(get_database),
+) -> list[dict[str, Any]]:
+    docs = await db["conversations"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
+    user_email = current_user.email if current_user else None
+    results = []
+    for doc in docs:
+        participants = doc.get("participants") or []
+        if participants:
+            if not user_email or user_email not in participants:
+                continue
+        results.append(_serialize_chat(doc, current_user))
+    return results
 
 
 @router.post("/chats", status_code=status.HTTP_201_CREATED, summary="Create a new conversation")
@@ -279,19 +467,117 @@ async def create_conversation(
 ) -> dict[str, Any]:
     conversations = db["conversations"]
     existing = await conversations.find({}, {"_id": 0}).sort("id", 1).to_list(200)
+
+    participants: list[str] = []
+    participant_profiles: list[dict[str, str]] = []
+    chat_name = payload.name.strip()
+    chat_status = payload.status.strip() or (
+        "Group chat" if payload.type == "groups" else "Student"
+    )
+
+    if payload.type == "direct" and payload.participantEmail and current_user:
+        target_email = payload.participantEmail.strip().lower()
+        pair = sorted([current_user.email, target_email])
+        for conv in existing:
+            if conv.get("type") == "direct" and sorted(conv.get("participants") or []) == pair:
+                return _serialize_chat(conv, current_user)
+
+        target_doc = await db["users"].find_one({"email": target_email})
+        target_name = (
+            (target_doc.get("full_name") or target_doc.get("username"))
+            if target_doc
+            else chat_name
+        )
+        my_name = current_user.full_name or current_user.username
+        participants = pair
+        participant_profiles = [
+            {"email": current_user.email, "name": my_name, "initials": _initials(my_name)},
+            {"email": target_email, "name": target_name, "initials": _initials(target_name)},
+        ]
+        chat_name = target_name
+        if target_doc and target_doc.get("department"):
+            chat_status = f"{target_doc.get('department')}"
+    elif payload.type == "groups" and payload.participantEmails:
+        raw_emails = [
+            email.strip().lower() for email in payload.participantEmails if email.strip()
+        ]
+        if current_user and current_user.email not in raw_emails:
+            raw_emails.insert(0, current_user.email)
+        participants = list(dict.fromkeys(raw_emails))
+        for email in participants:
+            user_doc = await db["users"].find_one({"email": email})
+            display = (
+                (user_doc.get("full_name") or user_doc.get("username"))
+                if user_doc
+                else email.split("@")[0]
+            )
+            participant_profiles.append(
+                {"email": email, "name": display, "initials": _initials(display)}
+            )
+        chat_status = f"{len(participants)} members"
+
     next_id = max((int(c.get("id", 0)) for c in existing), default=0) + 1
     doc = {
         "id": next_id,
-        "name": payload.name.strip(),
-        "initials": _initials(payload.name),
+        "name": chat_name,
+        "initials": _initials(chat_name),
         "type": payload.type,
-        "status": payload.status.strip() or ("Group chat" if payload.type == "groups" else "Student"),
+        "status": chat_status,
         "createdBy": current_user.username if current_user else "guest",
+        "participants": participants,
+        "participantProfiles": participant_profiles,
         "messages": [],
     }
     await conversations.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
+    return _serialize_chat(doc, current_user)
+
+
+@router.post(
+    "/chats/{conversation_id}/members",
+    summary="Add members to a group conversation",
+)
+async def add_group_members(
+    conversation_id: int,
+    payload: AddGroupMembersRequest,
+    current_user: UserResponse | None = Depends(get_optional_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    conversations = db["conversations"]
+    chat = await conversations.find_one({"id": conversation_id})
+    if chat is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    if chat.get("type") != "groups":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Members can only be added to group chats.")
+
+    existing_participants = list(chat.get("participants") or [])
+    if current_user and not existing_participants:
+        existing_participants.append(current_user.email)
+
+    new_emails = [email.strip().lower() for email in payload.participantEmails if email.strip()]
+    merged_emails = list(dict.fromkeys([*existing_participants, *new_emails]))
+
+    profiles = []
+    for email in merged_emails:
+        user_doc = await db["users"].find_one({"email": email})
+        display = (
+            (user_doc.get("full_name") or user_doc.get("username"))
+            if user_doc
+            else email.split("@")[0]
+        )
+        profiles.append({"email": email, "name": display, "initials": _initials(display)})
+
+    await conversations.update_one(
+        {"id": conversation_id},
+        {
+            "$set": {
+                "participants": merged_emails,
+                "participantProfiles": profiles,
+                "status": f"{len(merged_emails)} members",
+            }
+        },
+    )
+    updated = await conversations.find_one({"id": conversation_id}, {"_id": 0})
+    return _serialize_chat(updated, current_user)
 
 
 @router.post(
@@ -318,6 +604,7 @@ async def send_chat_message(
         "time": datetime.now().strftime("%I:%M %p").lstrip("0"),
         "sent": True,
         "sender": (current_user.full_name or current_user.username) if current_user else "Student",
+        "senderEmail": current_user.email if current_user else None,
     }
 
     await conversations.update_one(
@@ -325,7 +612,7 @@ async def send_chat_message(
         {"$push": {"messages": new_message}},
     )
     updated = await conversations.find_one({"id": conversation_id}, {"_id": 0})
-    return updated
+    return _serialize_chat(updated, current_user)
 
 
 @router.get("/files", summary="List shared study files and notes")

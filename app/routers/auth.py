@@ -153,4 +153,44 @@ async def update_me(
     }
     await db["users"].update_one({"_id": ObjectId(current_user.id)}, {"$set": updates})
     updated_doc = await db["users"].find_one({"_id": ObjectId(current_user.id)})
+
+    # Keep Student Directory in sync when a logged-in user saves college & department
+    if updates["college"] and updates["department"]:
+        students = db["students"]
+        display_name = updates["full_name"] or current_user.username
+        initials = "".join(part[0].upper() for part in display_name.split()[:2] if part) or "ST"
+        existing_student = await students.find_one({"userId": current_user.id})
+        if existing_student is not None:
+            await students.update_one(
+                {"userId": current_user.id},
+                {
+                    "$set": {
+                        "name": display_name,
+                        "initials": initials,
+                        "college": updates["college"],
+                        "department": updates["department"],
+                        "year": updates["year"] or existing_student.get("year", "1st Year"),
+                        "about": updates["bio"] or existing_student.get("about"),
+                    }
+                },
+            )
+        else:
+            all_students = await students.find({}, {"_id": 0}).sort("id", 1).to_list(500)
+            next_id = max((int(s.get("id", 0)) for s in all_students), default=0) + 1
+            await students.insert_one(
+                {
+                    "id": next_id,
+                    "userId": current_user.id,
+                    "name": display_name,
+                    "initials": initials,
+                    "college": updates["college"],
+                    "department": updates["department"],
+                    "year": updates["year"] or "1st Year",
+                    "skills": ["Student"],
+                    "about": updates["bio"] or "Campus community member.",
+                    "projects": [],
+                    "achievements": [],
+                }
+            )
+
     return UserResponse.from_mongo(updated_doc)

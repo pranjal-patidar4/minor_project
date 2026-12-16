@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Sidebar from "../components/Sidebar";
 import {
+  addGroupMembers,
   createConversation,
+  fetchChatUsers,
   fetchConversations,
   sendChatMessage,
+  type AuthUser,
+  type ChatMember,
   type Conversation,
 } from "../lib/api";
 import "./Chat.css";
@@ -13,9 +17,16 @@ type ChatProps = {
   onDashboard: () => void;
   onCampus: () => void;
   onCommunities: () => void;
+  currentUser?: AuthUser | null;
 };
 
-function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
+function Chat({
+  onLogout,
+  onDashboard,
+  onCampus,
+  onCommunities,
+  currentUser,
+}: ChatProps) {
   const [activeTab, setActiveTab] = useState<"direct" | "groups">("direct");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -24,12 +35,61 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
 
+  const [showNewPanel, setShowNewPanel] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [members, setMembers] = useState<ChatMember[]>([]);
+  const [groupName, setGroupName] = useState("");
+  const [selectedGroupEmails, setSelectedGroupEmails] = useState<string[]>([]);
+  const [showAddMemberPanel, setShowAddMemberPanel] = useState(false);
+  const [addMemberSearch, setAddMemberSearch] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
+    let active = true;
+
     fetchConversations()
-      .then(setConversations)
-      .catch(() => setConversations([]))
-      .finally(() => setLoading(false));
+      .then((data) => {
+        if (active) setConversations(data);
+      })
+      .catch(() => {
+        if (active) setConversations([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    // Poll every 2 seconds so 2 logged-in browsers stay live in sync
+    const timer = window.setInterval(() => {
+      fetchConversations()
+        .then((data) => {
+          if (active) setConversations(data);
+        })
+        .catch(() => {
+          // Ignore transient polling errors
+        });
+    }, 2000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!showNewPanel && !showAddMemberPanel) return;
+    let active = true;
+    const query = showAddMemberPanel ? addMemberSearch : memberSearch;
+    fetchChatUsers(query)
+      .then((list) => {
+        if (active) setMembers(list);
+      })
+      .catch(() => {
+        if (active) setMembers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showNewPanel, showAddMemberPanel, memberSearch, addMemberSearch]);
 
   const filteredConversations = useMemo(
     () =>
@@ -42,25 +102,70 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
   );
 
   const selectedChat = conversations.find((chat) => chat.id === selectedId);
+  const selectedMsgCount = selectedChat?.messages.length ?? 0;
 
-  const handleNewConversation = async () => {
-    const name = window.prompt(
-      `Enter ${activeTab === "groups" ? "group" : "student"} name:`
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [selectedId, selectedMsgCount]);
+
+  const handleStartDirectChat = async (member: ChatMember) => {
+    try {
+      const chat = await createConversation({
+        name: member.name,
+        type: "direct",
+        status: member.department || "Student",
+        participantEmail: member.email,
+      });
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.id === chat.id);
+        return exists ? prev.map((c) => (c.id === chat.id ? chat : c)) : [...prev, chat];
+      });
+      setSelectedId(chat.id);
+      setShowNewPanel(false);
+      setMemberSearch("");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not start chat.");
+    }
+  };
+
+  const toggleGroupMemberEmail = (email: string) => {
+    setSelectedGroupEmails((prev) =>
+      prev.includes(email) ? prev.filter((e) => e !== email) : [...prev, email]
     );
-    if (!name || !name.trim()) return;
+  };
 
+  const handleCreateGroup = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!groupName.trim()) return;
     try {
       const created = await createConversation({
-        name: name.trim(),
-        type: activeTab,
-        status: activeTab === "groups" ? "Group chat" : "Student",
+        name: groupName.trim(),
+        type: "groups",
+        status: "Group chat",
+        participantEmails: selectedGroupEmails,
       });
       setConversations((prev) => [...prev, created]);
       setSelectedId(created.id);
+      setGroupName("");
+      setSelectedGroupEmails([]);
+      setMemberSearch("");
+      setShowNewPanel(false);
     } catch (err) {
-      alert(
-        err instanceof Error ? err.message : "Could not create conversation."
+      alert(err instanceof Error ? err.message : "Could not create group.");
+    }
+  };
+
+  const handleAddMemberToGroup = async (member: ChatMember) => {
+    if (!selectedChat) return;
+    try {
+      const updated = await addGroupMembers(selectedChat.id, [member.email]);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === updated.id ? updated : c))
       );
+      setShowAddMemberPanel(false);
+      setAddMemberSearch("");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not add member.");
     }
   };
 
@@ -95,12 +200,26 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
       />
 
       <main className="chat-main">
-        <header className="chat-header">
+        <header className="chat-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "12px" }}>
           <div>
             <span className="chat-eyebrow">STAY CONNECTED</span>
             <h1>Messages</h1>
-            <p>Connect and communicate with your campus community.</p>
+            <p>Connect and communicate live with your campus community.</p>
           </div>
+          <span
+            style={{
+              padding: "7px 12px",
+              borderRadius: "999px",
+              background: "#f2ebfe",
+              color: "#5b32b4",
+              fontSize: "12px",
+              fontWeight: 700,
+            }}
+          >
+            {currentUser
+              ? `Signed in: ${currentUser.full_name || currentUser.username}`
+              : "Guest Mode (Sign in to chat 1-on-1)"}
+          </span>
         </header>
 
         <div
@@ -115,15 +234,15 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
                 <p>
                   {loading
                     ? "Syncing with MongoDB..."
-                    : "Your chats in one place"}
+                    : "Auto-syncing every 2s"}
                 </p>
               </div>
               <button
                 className="chat-new-button"
                 type="button"
-                onClick={handleNewConversation}
+                onClick={() => setShowNewPanel((prev) => !prev)}
               >
-                + New
+                {showNewPanel ? "Close" : "+ New"}
               </button>
             </div>
 
@@ -147,6 +266,152 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
                 Groups
               </button>
             </div>
+
+            {showNewPanel && (
+              <div
+                style={{
+                  margin: "10px 0 12px",
+                  padding: "12px",
+                  borderRadius: "12px",
+                  background: "#f7f4ff",
+                  border: "1px solid #dfd5f8",
+                }}
+              >
+                {activeTab === "direct" ? (
+                  <>
+                    <strong style={{ display: "block", fontSize: "12px", color: "#28134b", marginBottom: "8px" }}>
+                      Search member to chat
+                    </strong>
+                    <input
+                      type="text"
+                      placeholder="Search name, username or email..."
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      style={{
+                        width: "100%",
+                        boxSizing: "border-box",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #d4c8f5",
+                        fontSize: "12px",
+                        marginBottom: "8px",
+                      }}
+                    />
+                    <div style={{ maxHeight: "160px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "6px" }}>
+                      {members.length > 0 ? (
+                        members.map((member) => (
+                          <button
+                            type="button"
+                            key={member.id}
+                            onClick={() => handleStartDirectChat(member)}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              padding: "7px 9px",
+                              borderRadius: "8px",
+                              border: "1px solid #e7e0fb",
+                              background: "#ffffff",
+                              cursor: "pointer",
+                              textAlign: "left",
+                            }}
+                          >
+                            <span className="chat-avatar" style={{ width: "28px", height: "28px", fontSize: "11px" }}>
+                              {member.initials}
+                            </span>
+                            <span style={{ minWidth: 0 }}>
+                              <strong style={{ display: "block", fontSize: "12px", color: "#28134b" }}>
+                                {member.name}
+                              </strong>
+                              <small style={{ fontSize: "11px", color: "#766990" }}>
+                                @{member.username} · {member.email}
+                              </small>
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <small style={{ color: "#766990", fontSize: "12px" }}>
+                          No other members found.
+                        </small>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <form onSubmit={handleCreateGroup} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    <strong style={{ fontSize: "12px", color: "#28134b" }}>
+                      Create Group &amp; Add Members
+                    </strong>
+                    <input
+                      type="text"
+                      placeholder="New group name..."
+                      value={groupName}
+                      onChange={(e) => setGroupName(e.target.value)}
+                      required
+                      style={{
+                        width: "100%",
+                        boxSizing: "border-box",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #d4c8f5",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Search members to add..."
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      style={{
+                        width: "100%",
+                        boxSizing: "border-box",
+                        padding: "7px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #d4c8f5",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <div style={{ maxHeight: "130px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "4px" }}>
+                      {members.map((member) => {
+                        const checked = selectedGroupEmails.includes(member.email);
+                        return (
+                          <label
+                            key={member.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              padding: "6px 8px",
+                              borderRadius: "8px",
+                              background: checked ? "#ece4ff" : "#ffffff",
+                              border: "1px solid #e7e0fb",
+                              fontSize: "12px",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleGroupMemberEmail(member.email)}
+                            />
+                            <span style={{ color: "#28134b", fontWeight: 600 }}>
+                              {member.name}
+                            </span>
+                            <small style={{ color: "#766990" }}>
+                              (@{member.username})
+                            </small>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <button type="submit" className="chat-new-button" style={{ width: "100%" }}>
+                      {selectedGroupEmails.length > 0
+                        ? `Create Private Group (${selectedGroupEmails.length + 1} members)`
+                        : "Create Open Group"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
 
             <div className="chat-search">
               <span>⌕</span>
@@ -219,27 +484,109 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
                       <p>{selectedChat.status}</p>
                     </div>
                   </div>
-                  <span className="chat-header-menu">•••</span>
+                  {selectedChat.type === "groups" ? (
+                    <button
+                      type="button"
+                      className="chat-new-button"
+                      onClick={() => setShowAddMemberPanel((prev) => !prev)}
+                    >
+                      {showAddMemberPanel ? "Close" : "+ Add Member"}
+                    </button>
+                  ) : (
+                    <span className="chat-header-menu">•••</span>
+                  )}
                 </div>
+
+                {showAddMemberPanel && selectedChat.type === "groups" && (
+                  <div
+                    style={{
+                      padding: "12px 18px",
+                      background: "#f7f4ff",
+                      borderBottom: "1px solid #e6defa",
+                    }}
+                  >
+                    <input
+                      type="text"
+                      placeholder="Search member to add to this group..."
+                      value={addMemberSearch}
+                      onChange={(e) => setAddMemberSearch(e.target.value)}
+                      style={{
+                        width: "100%",
+                        boxSizing: "border-box",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #d4c8f5",
+                        fontSize: "12px",
+                        marginBottom: "8px",
+                      }}
+                    />
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {members
+                        .filter(
+                          (m) =>
+                            !(selectedChat.participants || []).includes(m.email)
+                        )
+                        .map((member) => (
+                          <button
+                            type="button"
+                            key={member.id}
+                            onClick={() => handleAddMemberToGroup(member)}
+                            style={{
+                              padding: "6px 10px",
+                              borderRadius: "999px",
+                              border: "1px solid #d4c8f5",
+                              background: "#ffffff",
+                              color: "#5b32b4",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            + {member.name}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="chat-messages">
                   <div className="chat-date-divider">
                     <span>Conversation</span>
                   </div>
 
-                  {selectedChat.messages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={`chat-message-row ${
-                        msg.sent ? "sent" : "received"
-                      }`}
-                    >
-                      <div className="chat-message-bubble">
-                        <p>{msg.text}</p>
-                        <small>{msg.time}</small>
+                  {selectedChat.messages.map((msg) => {
+                    const isMine =
+                      msg.senderEmail && currentUser?.email
+                        ? msg.senderEmail === currentUser.email
+                        : msg.sent;
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`chat-message-row ${
+                          isMine ? "sent" : "received"
+                        }`}
+                      >
+                        <div className="chat-message-bubble">
+                          {!isMine && msg.sender && (
+                            <small
+                              style={{
+                                display: "block",
+                                fontWeight: 700,
+                                marginBottom: "3px",
+                                opacity: 0.8,
+                              }}
+                            >
+                              {msg.sender}
+                            </small>
+                          )}
+                          <p>{msg.text}</p>
+                          <small>{msg.time}</small>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  <div ref={messagesEndRef} />
                 </div>
 
                 <form className="chat-input-area" onSubmit={handleSend}>
@@ -264,8 +611,8 @@ function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
                 <span className="chat-eyebrow">CAMPUS COMMUNICATION</span>
                 <h2>Your Messages</h2>
                 <p>
-                  Select a conversation from the left panel to view messages and
-                  stay connected with your classmates.
+                  Select a conversation from the left panel or click{" "}
+                  <strong>+ New</strong> to search a member and start chatting.
                 </p>
               </div>
             )}
