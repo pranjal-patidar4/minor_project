@@ -1,27 +1,16 @@
-<<<<<<< HEAD
 .venv/
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
 .env
+.env.local
 uploads/
 .DS_Store
-=======
-# Ignore Node.js dependencies
+
+# Node.js dependencies and builds
 /node_modules/
 **/node_modules/
-
-# Ignore build files
 **/dist/
-
-# Ignore accidental root npm files
 /package.json
 /package-lock.json
-
-# Ignore environment files
-.env
-.env.local
-__pycache__/
-*.pyc
->>>>>>> 4ee984751e37d1db721dccfdadd13685587d1e78

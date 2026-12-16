@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { registerUser, type AuthUser } from "../lib/api";
 import "./Login.css";
 import "./Signup.css";
 
@@ -29,32 +30,64 @@ function GraduationIcon() {
   );
 }
 
-function Signup({ onLogin }: { onLogin: () => void }) {
+function Signup({
+  onLogin,
+  onAuthSuccess,
+}: {
+  onLogin: () => void;
+  onAuthSuccess: (token: string, user: AuthUser) => void;
+}) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSignup = (e: FormEvent<HTMLFormElement>) => {
+  const handleSignup = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setError("");
 
-    if (password !== confirmPassword) {
-      alert("Passwords do not match!");
+    const cleanedUsername = username.trim();
+    if (!/^[a-zA-Z0-9_-]{3,30}$/.test(cleanedUsername)) {
+      setError("Username must be 3-30 characters (letters, numbers, _ or -).");
       return;
     }
 
-    alert("Signup UI is ready! Backend connection will be added later.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError("Passwords do not match!");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await registerUser({
+        username: cleanedUsername,
+        email: email.trim(),
+        password,
+        full_name: name.trim() || undefined,
+      });
+      onAuthSuccess(response.access_token, response.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create account.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <main className="login-page signup-page">
-
       {/* LEFT WELCOME PANEL */}
       <section className="login-left">
-
         <div className="login-decoration login-circle-one"></div>
         <div className="login-decoration login-circle-two"></div>
         <div className="login-decoration login-circle-three"></div>
@@ -65,7 +98,6 @@ function Signup({ onLogin }: { onLogin: () => void }) {
         <div className="login-dot dot-four"></div>
 
         <div className="login-left-content">
-
           <div className="login-brand">
             <div className="login-brand-icon">
               <GraduationIcon />
@@ -74,7 +106,6 @@ function Signup({ onLogin }: { onLogin: () => void }) {
           </div>
 
           <div className="login-poster-content">
-
             <div className="login-main-icon">
               <GraduationIcon />
               <div className="icon-glow"></div>
@@ -145,28 +176,40 @@ function Signup({ onLogin }: { onLogin: () => void }) {
                 </div>
               </div>
             </div>
-
           </div>
 
           <div className="login-left-footer">
             <span></span>
             A space to connect and create.
           </div>
-
         </div>
       </section>
 
       {/* RIGHT SIGNUP PANEL */}
       <section className="login-right signup-right">
-
         <div className="login-form-container signup-form-container">
-
           <div className="login-form-heading signup-heading">
             <h2>Create Account</h2>
             <p>Join your campus community today.</p>
           </div>
 
           <form onSubmit={handleSignup}>
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: "14px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#b91c1c",
+                  fontSize: "13px",
+                }}
+              >
+                {error}
+              </div>
+            )}
 
             <div className="login-field">
               <label htmlFor="signup-name">Full Name</label>
@@ -177,6 +220,20 @@ function Signup({ onLogin }: { onLogin: () => void }) {
                   placeholder="Enter your full name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="login-field">
+              <label htmlFor="signup-username">Username</label>
+              <div className="login-input">
+                <input
+                  id="signup-username"
+                  type="text"
+                  placeholder="Choose a username (e.g. aarav_dev)"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                   required
                 />
               </div>
@@ -202,7 +259,7 @@ function Signup({ onLogin }: { onLogin: () => void }) {
                 <input
                   id="signup-password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Create a password"
+                  placeholder="Create a password (min 8 chars)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -218,9 +275,7 @@ function Signup({ onLogin }: { onLogin: () => void }) {
             </div>
 
             <div className="login-field">
-              <label htmlFor="signup-confirm-password">
-                Confirm Password
-              </label>
+              <label htmlFor="signup-confirm-password">Confirm Password</label>
               <div className="login-input">
                 <input
                   id="signup-confirm-password"
@@ -233,20 +288,21 @@ function Signup({ onLogin }: { onLogin: () => void }) {
                 <button
                   type="button"
                   className="password-toggle"
-                  onClick={() =>
-                    setShowConfirmPassword(!showConfirmPassword)
-                  }
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                 >
                   {showConfirmPassword ? "Hide" : "Show"}
                 </button>
               </div>
             </div>
 
-            <button type="submit" className="login-submit signup-submit">
-              Create Account
+            <button
+              type="submit"
+              className="login-submit signup-submit"
+              disabled={loading}
+            >
+              {loading ? "Creating Account..." : "Create Account"}
               <span>→</span>
             </button>
-
           </form>
 
           <div className="login-register">
@@ -261,7 +317,6 @@ function Signup({ onLogin }: { onLogin: () => void }) {
               Login
             </a>
           </div>
-
         </div>
       </section>
     </main>

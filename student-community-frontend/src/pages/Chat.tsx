@@ -1,22 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Sidebar from "../components/Sidebar";
+import {
+  createConversation,
+  fetchConversations,
+  sendChatMessage,
+  type Conversation,
+} from "../lib/api";
 import "./Chat.css";
-
-type Message = {
-  id: number;
-  text: string;
-  time: string;
-  sent: boolean;
-};
-
-type Conversation = {
-  id: number;
-  name: string;
-  initials: string;
-  type: "direct" | "groups";
-  status: string;
-  messages: Message[];
-};
 
 type ChatProps = {
   onLogout: () => void;
@@ -25,54 +15,21 @@ type ChatProps = {
   onCommunities: () => void;
 };
 
-const initialConversations: Conversation[] = [
-  {
-    id: 1,
-    name: "Aarav Sharma",
-    initials: "AS",
-    type: "direct",
-    status: "Student",
-    messages: [
-      { id: 1, text: "Hey! How is your project going?", time: "10:30 AM", sent: false },
-      { id: 2, text: "It's going well. Working on the frontend.", time: "10:32 AM", sent: true },
-      { id: 3, text: "That's great! Let me know if you need help.", time: "10:34 AM", sent: false },
-    ],
-  },
-  {
-    id: 2,
-    name: "Priya Verma",
-    initials: "PV",
-    type: "direct",
-    status: "Student",
-    messages: [
-      { id: 1, text: "Did you check the assignment?", time: "Yesterday", sent: false },
-      { id: 2, text: "Yes, I'll complete it today.", time: "Yesterday", sent: true },
-    ],
-  },
-  {
-    id: 3,
-    name: "Project Team",
-    initials: "PT",
-    type: "groups",
-    status: "4 members",
-    messages: [
-      { id: 1, text: "We should discuss the project tasks.", time: "11:15 AM", sent: false },
-      { id: 2, text: "Sure, let's plan it today.", time: "11:20 AM", sent: true },
-    ],
-  },
-];
-
-function Chat({
-  onLogout,
-  onDashboard,
-  onCampus,
-  onCommunities,
-}: ChatProps) {
+function Chat({ onLogout, onDashboard, onCampus, onCommunities }: ChatProps) {
   const [activeTab, setActiveTab] = useState<"direct" | "groups">("direct");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
-  const [conversations, setConversations] = useState(initialConversations);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    fetchConversations()
+      .then(setConversations)
+      .catch(() => setConversations([]))
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredConversations = useMemo(
     () =>
@@ -86,30 +43,45 @@ function Chat({
 
   const selectedChat = conversations.find((chat) => chat.id === selectedId);
 
-  const handleSend = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleNewConversation = async () => {
+    const name = window.prompt(
+      `Enter ${activeTab === "groups" ? "group" : "student"} name:`
+    );
+    if (!name || !name.trim()) return;
+
+    try {
+      const created = await createConversation({
+        name: name.trim(),
+        type: activeTab,
+        status: activeTab === "groups" ? "Group chat" : "Student",
+      });
+      setConversations((prev) => [...prev, created]);
+      setSelectedId(created.id);
+    } catch (err) {
+      alert(
+        err instanceof Error ? err.message : "Could not create conversation."
+      );
+    }
+  };
+
+  const handleSend = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!message.trim() || !selectedChat) return;
+    if (!message.trim() || !selectedChat || sending) return;
 
-    const newMessage: Message = {
-      id: Date.now(),
-      text: message.trim(),
-      time: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      sent: true,
-    };
-
-    setConversations((previous) =>
-      previous.map((chat) =>
-        chat.id === selectedId
-          ? { ...chat, messages: [...chat.messages, newMessage] }
-          : chat
-      )
-    );
-
-    setMessage("");
+    const text = message.trim();
+    setSending(true);
+    try {
+      const updated = await sendChatMessage(selectedChat.id, text);
+      setConversations((previous) =>
+        previous.map((chat) => (chat.id === updated.id ? updated : chat))
+      );
+      setMessage("");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to send message.");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -131,14 +103,26 @@ function Chat({
           </div>
         </header>
 
-        <div className={`chat-workspace ${selectedId !== null ? "mobile-chat-open" : ""}`}>
+        <div
+          className={`chat-workspace ${
+            selectedId !== null ? "mobile-chat-open" : ""
+          }`}
+        >
           <aside className="chat-list-panel">
             <div className="chat-list-heading">
               <div>
                 <h2>Conversations</h2>
-                <p>Your chats in one place</p>
+                <p>
+                  {loading
+                    ? "Syncing with MongoDB..."
+                    : "Your chats in one place"}
+                </p>
               </div>
-              <button className="chat-new-button" type="button">
+              <button
+                className="chat-new-button"
+                type="button"
+                onClick={handleNewConversation}
+              >
                 + New
               </button>
             </div>
@@ -180,20 +164,25 @@ function Chat({
                   <button
                     type="button"
                     key={chat.id}
-                    className={`chat-contact ${selectedId === chat.id ? "selected" : ""}`}
+                    className={`chat-contact ${
+                      selectedId === chat.id ? "selected" : ""
+                    }`}
                     onClick={() => setSelectedId(chat.id)}
                   >
                     <span className="chat-avatar">{chat.initials}</span>
                     <span className="chat-contact-info">
                       <strong>{chat.name}</strong>
                       <small>
-                        {chat.messages[chat.messages.length - 1]?.text}
+                        {chat.messages[chat.messages.length - 1]?.text ||
+                          "Start a conversation"}
                       </small>
                     </span>
                   </button>
                 ))
               ) : (
-                <p className="chat-no-results">No conversations found.</p>
+                <p className="chat-no-results">
+                  {loading ? "Loading conversations..." : "No conversations found."}
+                </p>
               )}
             </div>
           </aside>
@@ -202,26 +191,25 @@ function Chat({
             {selectedChat ? (
               <>
                 <div className="chat-mobile-header">
-  <button
-    type="button"
-    className="chat-back-button"
-    onClick={() => setSelectedId(null)}
-  >
-    ←
-  </button>
+                  <button
+                    type="button"
+                    className="chat-back-button"
+                    onClick={() => setSelectedId(null)}
+                  >
+                    ←
+                  </button>
 
-  <span className="chat-avatar">{selectedChat.initials}</span>
+                  <span className="chat-avatar">{selectedChat.initials}</span>
 
-  <div className="chat-mobile-user">
-    <h3>{selectedChat.name}</h3>
-    <p>{selectedChat.status}</p>
-  </div>
+                  <div className="chat-mobile-user">
+                    <h3>{selectedChat.name}</h3>
+                    <p>{selectedChat.status}</p>
+                  </div>
 
-  <button type="button" className="chat-mobile-menu">
-    ⋮
-  </button>
-</div>
-
+                  <button type="button" className="chat-mobile-menu">
+                    ⋮
+                  </button>
+                </div>
 
                 <div className="chat-active-header">
                   <div className="chat-active-user">
@@ -242,7 +230,9 @@ function Chat({
                   {selectedChat.messages.map((msg) => (
                     <div
                       key={msg.id}
-                      className={`chat-message-row ${msg.sent ? "sent" : "received"}`}
+                      className={`chat-message-row ${
+                        msg.sent ? "sent" : "received"
+                      }`}
                     >
                       <div className="chat-message-bubble">
                         <p>{msg.text}</p>
@@ -261,7 +251,7 @@ function Chat({
                   />
                   <button
                     type="submit"
-                    disabled={!message.trim()}
+                    disabled={!message.trim() || sending}
                     aria-label="Send message"
                   >
                     ➤
@@ -274,8 +264,8 @@ function Chat({
                 <span className="chat-eyebrow">CAMPUS COMMUNICATION</span>
                 <h2>Your Messages</h2>
                 <p>
-                  Select a conversation from the left panel to view messages
-                  and stay connected with your classmates.
+                  Select a conversation from the left panel to view messages and
+                  stay connected with your classmates.
                 </p>
               </div>
             )}

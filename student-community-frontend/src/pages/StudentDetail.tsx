@@ -61,8 +61,8 @@ function StudentDetail({
           <section className="student-detail-card student-detail-about">
             <h2>About</h2>
             <p>
-              No introduction added yet. This student can add a short bio to
-              tell others about their interests and academic journey.
+              {student.about ||
+                "No introduction added yet. This student can add a short bio to tell others about their interests and academic journey."}
             </p>
           </section>
 
@@ -93,26 +93,52 @@ function StudentDetail({
 
           <section className="student-detail-card">
             <h2>Projects</h2>
-            <div className="student-detail-empty">
-              <span>▣</span>
-              <p>No projects added yet.</p>
-            </div>
+            {student.projects && student.projects.length > 0 ? (
+              student.projects.map((project) => (
+                <div className="student-detail-info" key={project.name}>
+                  <span>{project.name}</span>
+                  <strong>{project.tech}</strong>
+                </div>
+              ))
+            ) : (
+              <div className="student-detail-empty">
+                <span>▣</span>
+                <p>No projects added yet.</p>
+              </div>
+            )}
           </section>
 
           <section className="student-detail-card">
             <h2>GitHub Profile</h2>
-            <div className="student-detail-empty">
-              <span>⌘</span>
-              <p>GitHub profile not added yet.</p>
-            </div>
+            {student.github ? (
+              <div className="student-detail-info">
+                <span>Repository Link</span>
+                <a href={student.github} target="_blank" rel="noreferrer">
+                  {student.github}
+                </a>
+              </div>
+            ) : (
+              <div className="student-detail-empty">
+                <span>⌘</span>
+                <p>GitHub profile not added yet.</p>
+              </div>
+            )}
           </section>
 
           <section className="student-detail-card">
             <h2>Achievements</h2>
-            <div className="student-detail-empty">
-              <span>✦</span>
-              <p>No achievements added yet.</p>
-            </div>
+            {student.achievements && student.achievements.length > 0 ? (
+              <div className="student-detail-skills">
+                {student.achievements.map((item) => (
+                  <span key={item}>✦ {item}</span>
+                ))}
+              </div>
+            ) : (
+              <div className="student-detail-empty">
+                <span>✦</span>
+                <p>No achievements added yet.</p>
+              </div>
+            )}
           </section>
         </div>
       </main>

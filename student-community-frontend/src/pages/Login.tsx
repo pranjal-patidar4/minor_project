@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { loginUser, type AuthUser } from "../lib/api";
 import "./Login.css";
 
 function GraduationIcon() {
@@ -31,31 +32,57 @@ function GraduationIcon() {
 function Login({
   onSignup,
   onGuest,
+  onAuthSuccess,
 }: {
   onSignup: () => void;
   onGuest: () => void;
+  onAuthSuccess: (token: string, user: AuthUser) => void;
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = (e: FormEvent<HTMLFormElement>) => {
+  const handleLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setError("");
 
     if (!email.trim() || !password.trim()) {
-      alert("Please enter your email and password.");
+      setError("Please enter your email and password.");
       return;
     }
 
-    alert("Login UI is ready! Backend connection will be added later.");
+    setLoading(true);
+    try {
+      const response = await loginUser(email.trim(), password);
+      onAuthSuccess(response.access_token, response.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to login right now.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setError("");
+    setEmail("aarav@campus.edu");
+    setPassword("Student@123");
+    setLoading(true);
+    try {
+      const response = await loginUser("aarav@campus.edu", "Student@123");
+      onAuthSuccess(response.access_token, response.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo login failed.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <main className="login-page">
-
       {/* LEFT WELCOME PANEL */}
       <section className="login-left">
-
         <div className="login-decoration login-circle-one"></div>
         <div className="login-decoration login-circle-two"></div>
         <div className="login-decoration login-circle-three"></div>
@@ -66,7 +93,6 @@ function Login({
         <div className="login-dot dot-four"></div>
 
         <div className="login-left-content">
-
           <div className="login-brand">
             <div className="login-brand-icon">
               <GraduationIcon />
@@ -76,7 +102,6 @@ function Login({
           </div>
 
           <div className="login-poster-content">
-
             <div className="login-main-icon">
               <GraduationIcon />
               <div className="icon-glow"></div>
@@ -89,9 +114,7 @@ function Login({
               <span>Your Community.</span>
             </h1>
 
-            <p>
-              Connect, Share & Grow Together.
-            </p>
+            <p>Connect, Share & Grow Together.</p>
 
             <div className="login-bottom-icons">
               <div className="login-bottom-icon">
@@ -149,28 +172,40 @@ function Login({
                 </div>
               </div>
             </div>
-
           </div>
 
           <div className="login-left-footer">
             <span></span>
             A space to connect and create.
           </div>
-
         </div>
       </section>
 
       {/* RIGHT LOGIN PANEL */}
       <section className="login-right">
-
         <div className="login-form-container">
-
           <div className="login-form-heading">
             <h2>Welcome Back!</h2>
             <p>Please enter your details to login.</p>
           </div>
 
           <form onSubmit={handleLogin}>
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: "14px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#b91c1c",
+                  fontSize: "13px",
+                }}
+              >
+                {error}
+              </div>
+            )}
 
             <div className="login-field">
               <label htmlFor="login-email">Email Address</label>
@@ -211,55 +246,69 @@ function Login({
             </div>
 
             <div className="login-options">
-
               <label className="remember-label">
-                <input type="checkbox" />
+                <input type="checkbox" defaultChecked />
                 <span>Remember me</span>
               </label>
 
-              <a
-                href="#"
-                onClick={(e) => e.preventDefault()}
-              >
+              <a href="#" onClick={(e) => e.preventDefault()}>
                 Forgot Password?
               </a>
-
             </div>
 
-            <button type="submit" className="login-submit">
-              Login
+            <button type="submit" className="login-submit" disabled={loading}>
+              {loading ? "Logging in..." : "Login"}
               <span>→</span>
             </button>
-
           </form>
 
-         <div className="login-register">
-  Don't have an account?
-  <a
-    href="#"
-    onClick={(e) => {
-      e.preventDefault();
-      onSignup();
-    }}
-  >
-    Sign Up
-  </a>
-</div>
+          <p
+            style={{
+              marginTop: "12px",
+              fontSize: "12px",
+              color: "#64748b",
+              textAlign: "center",
+            }}
+          >
+            Demo student: <strong>aarav@campus.edu</strong> / <strong>Student@123</strong>
+          </p>
 
-<div className="guest-login">
-  <span>Having trouble logging in?</span>
-  <button
-    type="button"
-    onClick={onGuest}
-  >
-    Continue as Guest →
-  </button>
-</div>
+          <div className="login-register">
+            Don't have an account?
+            <a
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                onSignup();
+              }}
+            >
+              Sign Up
+            </a>
+          </div>
 
+          <div className="guest-login" style={{ display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" }}>
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              disabled={loading}
+              style={{
+                background: "#f4f0ff",
+                color: "#5b32b4",
+                border: "1px solid #d9cdf7",
+                borderRadius: "10px",
+                padding: "9px 16px",
+                fontWeight: 600,
+              }}
+            >
+              Demo Student Login (1-Click) →
+            </button>
+            <span>Having trouble logging in?</span>
+            <button type="button" onClick={onGuest}>
+              Continue as Guest →
+            </button>
+          </div>
         </div>
-
       </section>
-
     </main>
   );
 }

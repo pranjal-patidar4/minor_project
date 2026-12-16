@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 from fastapi import HTTPException, status
 from pymongo import AsyncMongoClient
@@ -25,9 +26,16 @@ async def _ensure_indexes(database: AsyncDatabase | InMemoryDatabase) -> None:
     await users.create_index("email", unique=True)
     await users.create_index("username_lower", unique=True)
 
+    # Speed up lookups for seeded community platform collections
+    await database["communities"].create_index("id", unique=True)
+    await database["students"].create_index("id", unique=True)
+    await database["universities"].create_index("id", unique=True)
+    await database["conversations"].create_index("id", unique=True)
+    await database["files"].create_index("id", unique=True)
+
 
 async def connect_to_mongo() -> None:
-    """Initialize the database client (or in-memory store) and ensure indexes exist."""
+    """Initialize a singleton MongoDB client (or in-memory store) and ensure indexes exist."""
     settings = get_settings()
     _mongo.connection_error = None
 
@@ -40,10 +48,29 @@ async def connect_to_mongo() -> None:
         )
         return
 
+    # Assumption: Traditional long-running FastAPI process (single/few instances)
+    # serving moderate OLTP student-community traffic against a MongoDB Atlas M0
+    # 3-member replica set (~500 connection limit shared across the cluster).
     client = AsyncMongoClient(
         settings.mongodb_uri,
-        serverSelectionTimeoutMS=5000,
-        connectTimeoutMS=5000,
+        # Cap at 20 per app instance so 1-2 instances stay well under M0 connection/RAM limits
+        # (total potential = instances * (maxPoolSize + 2 monitoring) * 3 replica members).
+        maxPoolSize=settings.mongo_max_pool_size,
+        # Keep 2 pre-warmed connections to avoid 50-500ms TLS+SCRAM cold-start latency
+        # without idling excessive memory on M0.
+        minPoolSize=settings.mongo_min_pool_size,
+        # Prune burst connections idle for >5 minutes while keeping steady pools warm.
+        maxIdleTimeMS=settings.mongo_max_idle_time_ms,
+        # 10s allows internet + TLS handshake to Atlas AP_SOUTH_1 without hanging indefinitely.
+        connectTimeoutMS=settings.mongo_connect_timeout_ms,
+        # 30s bounds short OLTP queries so stalled sockets don't tie up pool slots.
+        socketTimeoutMS=settings.mongo_socket_timeout_ms,
+        # Fail fast in 5s if Atlas primary is unreachable or IP allowlist blocks access.
+        serverSelectionTimeoutMS=settings.mongo_server_selection_timeout_ms,
+        # Fail fast in 5s if all pool slots are busy instead of queueing indefinitely.
+        waitQueueTimeoutMS=settings.mongo_wait_queue_timeout_ms,
+        retryWrites=True,
+        retryReads=True,
     )
     try:
         await client.admin.command("ping")
@@ -51,6 +78,12 @@ async def connect_to_mongo() -> None:
         await _ensure_indexes(database)
         _mongo.client = client
         _mongo.database = database
+        logger.info(
+            "Connected to MongoDB database '%s' (maxPoolSize=%s, minPoolSize=%s).",
+            settings.mongodb_db_name,
+            settings.mongo_max_pool_size,
+            settings.mongo_min_pool_size,
+        )
     except PyMongoError as exc:
         await client.close()
         _mongo.client = None
@@ -87,3 +120,46 @@ def get_database() -> AsyncDatabase | InMemoryDatabase:
             detail=detail,
         )
     return _mongo.database
+
+
+async def get_mongo_health() -> dict[str, Any]:
+    """Return live MongoDB connectivity and pool configuration metadata."""
+    settings = get_settings()
+    if settings.use_in_memory_db:
+        return {
+            "status": "ok",
+            "mode": "in_memory",
+            "database": settings.mongodb_db_name,
+        }
+
+    if _mongo.client is None or _mongo.database is None:
+        return {
+            "status": "disconnected",
+            "mode": "mongodb",
+            "database": settings.mongodb_db_name,
+            "error": _mongo.connection_error or "Not initialized",
+        }
+
+    try:
+        await _mongo.client.admin.command("ping")
+        return {
+            "status": "ok",
+            "mode": "mongodb",
+            "database": settings.mongodb_db_name,
+            "pool": {
+                "maxPoolSize": settings.mongo_max_pool_size,
+                "minPoolSize": settings.mongo_min_pool_size,
+                "maxIdleTimeMS": settings.mongo_max_idle_time_ms,
+                "connectTimeoutMS": settings.mongo_connect_timeout_ms,
+                "socketTimeoutMS": settings.mongo_socket_timeout_ms,
+                "serverSelectionTimeoutMS": settings.mongo_server_selection_timeout_ms,
+                "waitQueueTimeoutMS": settings.mongo_wait_queue_timeout_ms,
+            },
+        }
+    except PyMongoError as exc:
+        return {
+            "status": "error",
+            "mode": "mongodb",
+            "database": settings.mongodb_db_name,
+            "error": str(exc),
+        }

@@ -59,6 +59,16 @@ class LoginRequest(BaseModel):
         return str(value).strip().lower()
 
 
+class UpdateProfileRequest(BaseModel):
+    """Payload for updating the current user's profile settings."""
+
+    full_name: str | None = Field(default=None, max_length=100)
+    college: str | None = Field(default=None, max_length=120)
+    department: str | None = Field(default=None, max_length=120)
+    year: str | None = Field(default=None, max_length=40)
+    bio: str | None = Field(default=None, max_length=500)
+
+
 class UserResponse(BaseModel):
     """Public representation of a user account."""
 
@@ -66,6 +76,10 @@ class UserResponse(BaseModel):
     username: str
     email: EmailStr
     full_name: str | None = None
+    college: str | None = None
+    department: str | None = None
+    year: str | None = None
+    bio: str | None = None
     role: UserRole = "member"
     is_active: bool = True
     created_at: datetime
@@ -78,6 +92,10 @@ class UserResponse(BaseModel):
             username=doc["username"],
             email=doc["email"],
             full_name=doc.get("full_name"),
+            college=doc.get("college"),
+            department=doc.get("department"),
+            year=doc.get("year"),
+            bio=doc.get("bio"),
             role=doc.get("role", "member"),
             is_active=doc.get("is_active", True),
             created_at=doc["created_at"],

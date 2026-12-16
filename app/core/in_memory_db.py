@@ -1,8 +1,26 @@
 from copy import deepcopy
 from types import SimpleNamespace
+from typing import Any
 
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
+
+
+class InMemoryCursor:
+    """Minimal async cursor supporting sort() and to_list() for tests."""
+
+    def __init__(self, docs: list[dict]) -> None:
+        self._docs = [deepcopy(doc) for doc in docs]
+
+    def sort(self, key: str, direction: int = 1) -> "InMemoryCursor":
+        reverse = direction < 0
+        self._docs.sort(key=lambda doc: doc.get(key, 0), reverse=reverse)
+        return self
+
+    async def to_list(self, length: int | None = None) -> list[dict]:
+        if length is None:
+            return deepcopy(self._docs)
+        return deepcopy(self._docs[:length])
 
 
 class InMemoryCollection:
@@ -27,11 +45,33 @@ class InMemoryCollection:
                 return False
         return True
 
-    async def find_one(self, query: dict) -> dict | None:
+    def find(self, query: dict | None = None, projection: dict | None = None) -> InMemoryCursor:
+        query = query or {}
+        matched = []
         for doc in self.docs:
             if self._matches(doc, query):
-                return deepcopy(doc)
+                item = deepcopy(doc)
+                if projection:
+                    for key, flag in projection.items():
+                        if flag == 0:
+                            item.pop(key, None)
+                matched.append(item)
+        return InMemoryCursor(matched)
+
+    async def find_one(self, query: dict, projection: dict | None = None) -> dict | None:
+        for doc in self.docs:
+            if self._matches(doc, query):
+                item = deepcopy(doc)
+                if projection:
+                    for key, flag in projection.items():
+                        if flag == 0:
+                            item.pop(key, None)
+                return item
         return None
+
+    async def count_documents(self, query: dict | None = None) -> int:
+        query = query or {}
+        return sum(1 for doc in self.docs if self._matches(doc, query))
 
     async def insert_one(self, doc: dict) -> SimpleNamespace:
         for field in self._unique_fields:
@@ -42,6 +82,30 @@ class InMemoryCollection:
         stored.setdefault("_id", ObjectId())
         self.docs.append(stored)
         return SimpleNamespace(inserted_id=stored["_id"])
+
+    async def update_one(self, query: dict, update: dict[str, Any]) -> SimpleNamespace:
+        for doc in self.docs:
+            if self._matches(doc, query):
+                if "$set" in update:
+                    for key, value in update["$set"].items():
+                        doc[key] = deepcopy(value)
+                if "$inc" in update:
+                    for key, delta in update["$inc"].items():
+                        doc[key] = doc.get(key, 0) + delta
+                if "$push" in update:
+                    for key, value in update["$push"].items():
+                        doc.setdefault(key, []).append(deepcopy(value))
+                if "$addToSet" in update:
+                    for key, value in update["$addToSet"].items():
+                        arr = doc.setdefault(key, [])
+                        if value not in arr:
+                            arr.append(deepcopy(value))
+                if "$pull" in update:
+                    for key, value in update["$pull"].items():
+                        arr = doc.get(key, [])
+                        doc[key] = [item for item in arr if item != value]
+                return SimpleNamespace(matched_count=1, modified_count=1)
+        return SimpleNamespace(matched_count=0, modified_count=0)
 
 
 class InMemoryDatabase:

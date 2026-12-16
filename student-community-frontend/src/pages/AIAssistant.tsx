@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Sidebar from "../components/Sidebar";
+import { askAIAssistant } from "../lib/api";
 import "./AIAssistant.css";
 
 type AIAssistantProps = {
@@ -15,7 +16,7 @@ type ToolMode = "chat" | "explain" | "projects" | "quiz";
 type Message = {
   id: number;
   text: string;
-  sender: "user";
+  sender: "user" | "assistant";
 };
 
 function AIAssistant({
@@ -32,6 +33,7 @@ function AIAssistant({
   const [messages, setMessages] = useState<Message[]>([]);
   const [showTools, setShowTools] = useState(false);
   const [notice, setNotice] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const toolTitles: Record<ToolMode, string> = {
     chat: "AI Chat",
@@ -46,7 +48,7 @@ function AIAssistant({
     setShowTools(false);
   };
 
-  const handleSend = () => {
+  const handleSend = async () => {
     const text = activeTool === "chat" ? message.trim() : topic.trim();
 
     if (!text) {
@@ -54,6 +56,9 @@ function AIAssistant({
       return;
     }
 
+    if (loading) return;
+
+    setNotice("");
     setMessages((previous) => [
       ...previous,
       { id: Date.now(), text, sender: "user" },
@@ -61,9 +66,34 @@ function AIAssistant({
 
     setMessage("");
     setTopic("");
-    setNotice(
-      "Your request is ready. AI backend integration is pending, so a response is not available yet."
-    );
+    setLoading(true);
+
+    try {
+      const payload =
+        activeTool === "chat"
+          ? { message: text }
+          : activeTool === "projects"
+          ? { topic: text, level: difficulty.toLowerCase() }
+          : { topic: text };
+
+      const result = await askAIAssistant(activeTool, payload);
+      if (result.ok && result.answer) {
+        setMessages((previous) => [
+          ...previous,
+          { id: Date.now() + 1, text: result.answer!, sender: "assistant" },
+        ]);
+      } else {
+        setNotice(result.error || "AI service could not generate a response.");
+      }
+    } catch (err) {
+      setNotice(
+        err instanceof Error
+          ? err.message
+          : "Unable to reach AI backend endpoint."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -74,6 +104,7 @@ function AIAssistant({
         onCampusClick={onCampus}
         onCommunitiesClick={onCommunities}
         onChatClick={onChat}
+        activePage="ai-assistant"
       />
 
       <main className="ai-workspace">
@@ -95,7 +126,7 @@ function AIAssistant({
 
           <div className="ai-status">
             <span className="ai-status-dot"></span>
-            AI Assistant
+            {loading ? "Thinking..." : "AI Assistant"}
           </div>
         </header>
 
@@ -142,14 +173,18 @@ function AIAssistant({
             </button>
 
             <button
-              className={`ai-tool-item ${activeTool === "explain" ? "active" : ""}`}
+              className={`ai-tool-item ${
+                activeTool === "explain" ? "active" : ""
+              }`}
               onClick={() => handleToolChange("explain")}
             >
               <span>📖</span> Topic Explanation
             </button>
 
             <button
-              className={`ai-tool-item ${activeTool === "projects" ? "active" : ""}`}
+              className={`ai-tool-item ${
+                activeTool === "projects" ? "active" : ""
+              }`}
               onClick={() => handleToolChange("projects")}
             >
               <span>💡</span> Project Ideas
@@ -164,18 +199,21 @@ function AIAssistant({
 
             <div className="ai-history">
               <p className="ai-section-label">CHAT HISTORY</p>
-              {messages.length === 0 ? (
+              {messages.filter((m) => m.sender === "user").length === 0 ? (
                 <p className="ai-empty-history">No recent conversations</p>
               ) : (
-                messages.slice(-5).map((item) => (
-                  <button
-                    className="ai-history-item"
-                    key={item.id}
-                    onClick={() => setShowTools(false)}
-                  >
-                    {item.text}
-                  </button>
-                ))
+                messages
+                  .filter((m) => m.sender === "user")
+                  .slice(-5)
+                  .map((item) => (
+                    <button
+                      className="ai-history-item"
+                      key={item.id}
+                      onClick={() => setShowTools(false)}
+                    >
+                      {item.text}
+                    </button>
+                  ))
               )}
             </div>
 
@@ -240,21 +278,32 @@ function AIAssistant({
                 <div className="ai-message-list">
                   {messages.map((item) => (
                     <div className="ai-user-message" key={item.id}>
-                      <div className="ai-user-avatar">You</div>
+                      <div className="ai-user-avatar">
+                        {item.sender === "user" ? "You" : "AI"}
+                      </div>
                       <div className="ai-message-content">
-                        <strong>You</strong>
-                        <p>{item.text}</p>
+                        <strong>
+                          {item.sender === "user" ? "You" : "AI Assistant"}
+                        </strong>
+                        <p style={{ whiteSpace: "pre-wrap" }}>{item.text}</p>
                       </div>
                     </div>
                   ))}
+                  {loading && (
+                    <div className="ai-user-message">
+                      <div className="ai-user-avatar">AI</div>
+                      <div className="ai-message-content">
+                        <strong>AI Assistant</strong>
+                        <p>Generating response...</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
             <div className="ai-composer-area">
-              {notice && (
-                <div className="ai-notice">{notice}</div>
-              )}
+              {notice && <div className="ai-notice">{notice}</div>}
 
               {activeTool === "projects" && (
                 <div className="ai-difficulty">
@@ -294,6 +343,7 @@ function AIAssistant({
                 <button
                   className="ai-send-button"
                   onClick={handleSend}
+                  disabled={loading}
                   aria-label="Send message"
                 >
                   ➤
@@ -301,7 +351,8 @@ function AIAssistant({
               </div>
 
               <p className="ai-composer-hint">
-                AI responses will be available after backend integration.
+                Connected to FastAPI AI backend (/ai/chat, /ai/explain,
+                /ai/projects, /ai/quiz).
               </p>
             </div>
           </section>

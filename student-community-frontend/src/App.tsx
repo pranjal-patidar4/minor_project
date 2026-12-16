@@ -4,30 +4,87 @@ import CampusExplorer from "./pages/CampusExplorer";
 import Communities from "./pages/Communities";
 import Chat from "./pages/Chat";
 import AIAssistant from "./pages/AIAssistant";
-import StudentProfile, { type Student } from "./pages/StudentProfile";
+import StudentProfile from "./pages/StudentProfile";
 import StudentDetail from "./pages/StudentDetail";
+import FilesNotes from "./pages/FilesNotes";
+import Announcements from "./pages/Announcements";
+import AdminPanel from "./pages/AdminPanel";
+import Settings from "./pages/Settings";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
+import {
+  fetchCurrentUser,
+  getStoredToken,
+  setStoredToken,
+  type AuthUser,
+  type Student,
+} from "./lib/api";
+
+type Page =
+  | "dashboard"
+  | "login"
+  | "signup"
+  | "campus"
+  | "communities"
+  | "chat"
+  | "files"
+  | "announcements"
+  | "admin"
+  | "settings"
+  | "ai-assistant"
+  | "profile"
+  | "student-detail";
 
 function App() {
-  const [currentPage, setCurrentPage] = useState<
-    "dashboard" | "login" | "signup" | "campus" | "communities" | "chat" | "ai-assistant" | "profile" | "student-detail"
-  >("dashboard");
-
+  const [currentPage, setCurrentPage] = useState<Page>(() =>
+    getStoredToken() ? "dashboard" : "login"
+  );
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isGuest, setIsGuest] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
   useEffect(() => {
+    const token = getStoredToken();
+    if (!token) return;
+
+    fetchCurrentUser()
+      .then((user) => {
+        setCurrentUser(user);
+        setIsGuest(false);
+      })
+      .catch(() => {
+        setStoredToken(null);
+        setCurrentUser(null);
+        setCurrentPage("login");
+      });
+  }, []);
+
+  useEffect(() => {
     const openAIAssistant = () => setCurrentPage("ai-assistant");
+    const navigatePage = (event: Event) => {
+      const page = (event as CustomEvent<Page>).detail;
+      if (page) setCurrentPage(page);
+    };
 
     window.addEventListener("open-ai-assistant", openAIAssistant);
+    window.addEventListener("navigate-page", navigatePage);
 
     return () => {
       window.removeEventListener("open-ai-assistant", openAIAssistant);
+      window.removeEventListener("navigate-page", navigatePage);
     };
   }, []);
 
+  const handleAuthSuccess = (token: string, user: AuthUser) => {
+    setStoredToken(token);
+    setCurrentUser(user);
+    setIsGuest(false);
+    setCurrentPage("dashboard");
+  };
+
   const handleLogout = () => {
+    setStoredToken(null);
+    setCurrentUser(null);
     setIsGuest(false);
     setSelectedStudent(null);
     setCurrentPage("login");
@@ -72,15 +129,23 @@ function App() {
       <Login
         onSignup={() => setCurrentPage("signup")}
         onGuest={() => {
+          setStoredToken(null);
+          setCurrentUser(null);
           setIsGuest(true);
           setCurrentPage("dashboard");
         }}
+        onAuthSuccess={handleAuthSuccess}
       />
     );
   }
 
   if (currentPage === "signup") {
-    return <Signup onLogin={() => setCurrentPage("login")} />;
+    return (
+      <Signup
+        onLogin={() => setCurrentPage("login")}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    );
   }
 
   if (currentPage === "campus") {
@@ -91,6 +156,7 @@ function App() {
         onCommunities={() => setCurrentPage("communities")}
         onChat={() => setCurrentPage("chat")}
         isGuest={isGuest}
+        currentUser={currentUser}
       />
     );
   }
@@ -103,6 +169,7 @@ function App() {
         onCampus={() => setCurrentPage("campus")}
         onChat={() => setCurrentPage("chat")}
         isGuest={isGuest}
+        currentUser={currentUser}
       />
     );
   }
@@ -114,6 +181,67 @@ function App() {
         onDashboard={() => setCurrentPage("dashboard")}
         onCampus={() => setCurrentPage("campus")}
         onCommunities={() => setCurrentPage("communities")}
+      />
+    );
+  }
+
+  if (currentPage === "files") {
+    return (
+      <FilesNotes
+        onLogout={handleLogout}
+        onDashboard={() => setCurrentPage("dashboard")}
+        onCampus={() => setCurrentPage("campus")}
+        onCommunities={() => setCurrentPage("communities")}
+        onChat={() => setCurrentPage("chat")}
+        onProfile={() => setCurrentPage("profile")}
+        currentUser={currentUser}
+        isGuest={isGuest}
+      />
+    );
+  }
+
+  if (currentPage === "announcements") {
+    return (
+      <Announcements
+        onLogout={handleLogout}
+        onDashboard={() => setCurrentPage("dashboard")}
+        onCampus={() => setCurrentPage("campus")}
+        onCommunities={() => setCurrentPage("communities")}
+        onChat={() => setCurrentPage("chat")}
+        onProfile={() => setCurrentPage("profile")}
+        currentUser={currentUser}
+        isGuest={isGuest}
+      />
+    );
+  }
+
+  if (currentPage === "admin") {
+    return (
+      <AdminPanel
+        onLogout={handleLogout}
+        onDashboard={() => setCurrentPage("dashboard")}
+        onCampus={() => setCurrentPage("campus")}
+        onCommunities={() => setCurrentPage("communities")}
+        onChat={() => setCurrentPage("chat")}
+        onProfile={() => setCurrentPage("profile")}
+        currentUser={currentUser}
+        isGuest={isGuest}
+      />
+    );
+  }
+
+  if (currentPage === "settings") {
+    return (
+      <Settings
+        onLogout={handleLogout}
+        onDashboard={() => setCurrentPage("dashboard")}
+        onCampus={() => setCurrentPage("campus")}
+        onCommunities={() => setCurrentPage("communities")}
+        onChat={() => setCurrentPage("chat")}
+        onProfile={() => setCurrentPage("profile")}
+        currentUser={currentUser}
+        isGuest={isGuest}
+        onUserUpdated={setCurrentUser}
       />
     );
   }
@@ -137,6 +265,9 @@ function App() {
       onCommunitiesClick={() => setCurrentPage("communities")}
       onChatClick={() => setCurrentPage("chat")}
       onProfileClick={() => setCurrentPage("profile")}
+      onAIClick={() => setCurrentPage("ai-assistant")}
+      currentUser={currentUser}
+      isGuest={isGuest}
     />
   );
 }

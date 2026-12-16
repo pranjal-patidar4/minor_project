@@ -1,43 +1,26 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
+import {
+  addDiscussionReply,
+  createCommunityDiscussion,
+  fetchCommunities,
+  toggleJoinCommunity,
+  type AuthUser,
+  type Community,
+  type DiscussionReply,
+} from "../lib/api";
 import "./Communities.css";
 
-type Community = {
-  id: number;
-  name: string;
-  category: string;
-  short: string;
-  description: string;
-  members: number;
-  color: string;
-  initials: string;
-  status: "Joined" | "Public";
-  moderator: string;
-  discussions: {
-    id: number;
-    author: string;
-    initials: string;
-    time: string;
-    title: string;
-    content: string;
-    replies: number;
-    tag: string;
-  }[];
-  resources: {
-    name: string;
-    type: string;
-    size: string;
-    author: string;
-  }[];
-  people: {
-    name: string;
-    initials: string;
-    role: string;
-    color: string;
-  }[];
+type CommunitiesProps = {
+  onLogout: () => void;
+  onDashboard: () => void;
+  onCampus: () => void;
+  onChat: () => void;
+  isGuest?: boolean;
+  currentUser?: AuthUser | null;
 };
 
-const initialCommunities: Community[] = [
+const fallbackCommunities: Community[] = [
   {
     id: 1,
     name: "Coding & Development",
@@ -58,31 +41,10 @@ const initialCommunities: Community[] = [
         time: "2 hours ago",
         title: "What are you building this semester?",
         content:
-          "Let's share our current projects, ideas and tech stacks. It would be great to find teammates and collaborate on something interesting!",
-        replies: 18,
+          "Let's share our current projects, ideas and tech stacks. It would be great to find teammates and collaborate!",
+        repliesCount: 18,
+        replies: [],
         tag: "Projects",
-      },
-      {
-        id: 2,
-        author: "Sarah Johnson",
-        initials: "SJ",
-        time: "5 hours ago",
-        title: "Best resources to learn Data Structures?",
-        content:
-          "I'm looking for beginner-friendly resources with practical examples and coding problems. Share your recommendations!",
-        replies: 12,
-        tag: "Learning",
-      },
-      {
-        id: 3,
-        author: "Rahul Kumar",
-        initials: "RK",
-        time: "Yesterday",
-        title: "Anyone interested in a hackathon team?",
-        content:
-          "Planning to participate in an upcoming hackathon. Looking for students interested in frontend and backend development.",
-        replies: 9,
-        tag: "Collaboration",
       },
     ],
     resources: [
@@ -92,185 +54,12 @@ const initialCommunities: Community[] = [
         size: "2.4 MB",
         author: "Alex Morgan",
       },
-      {
-        name: "Web Development Roadmap",
-        type: "PDF",
-        size: "1.8 MB",
-        author: "Sarah Johnson",
-      },
-      {
-        name: "Git & GitHub Quick Guide",
-        type: "PDF",
-        size: "950 KB",
-        author: "Rahul Kumar",
-      },
     ],
     people: [
       { name: "Alex Morgan", initials: "AM", role: "Moderator", color: "person-purple" },
-      { name: "Sarah Johnson", initials: "SJ", role: "Member", color: "person-blue" },
-      { name: "Rahul Kumar", initials: "RK", role: "Member", color: "person-orange" },
-      { name: "Priya Sharma", initials: "PS", role: "Member", color: "person-green" },
-    ],
-  },
-  {
-    id: 2,
-    name: "Data Science Hub",
-    category: "Technology",
-    short: "DS",
-    description:
-      "Explore data science, Python, analytics, machine learning and real-world projects with fellow learners.",
-    members: 864,
-    color: "cc-blue",
-    initials: "DS",
-    status: "Joined",
-    moderator: "Priya Sharma",
-    discussions: [
-      {
-        id: 4,
-        author: "Priya Sharma",
-        initials: "PS",
-        time: "1 hour ago",
-        title: "Share your favourite Python libraries",
-        content:
-          "Which Python libraries do you use most for data analysis and why? Let's collect useful suggestions for everyone.",
-        replies: 15,
-        tag: "Python",
-      },
-      {
-        id: 5,
-        author: "Aarav Patel",
-        initials: "AP",
-        time: "Yesterday",
-        title: "Beginner project ideas for Data Science",
-        content:
-          "Looking for practical project ideas using pandas and SQL. Prefer projects that solve a real-world problem.",
-        replies: 7,
-        tag: "Projects",
-      },
-    ],
-    resources: [
-      {
-        name: "Python for Data Analysis",
-        type: "PDF",
-        size: "3.2 MB",
-        author: "Priya Sharma",
-      },
-      {
-        name: "SQL Practice Questions",
-        type: "PDF",
-        size: "1.1 MB",
-        author: "Aarav Patel",
-      },
-    ],
-    people: [
-      { name: "Priya Sharma", initials: "PS", role: "Moderator", color: "person-green" },
-      { name: "Aarav Patel", initials: "AP", role: "Member", color: "person-blue" },
-      { name: "Neha Verma", initials: "NV", role: "Member", color: "person-purple" },
-    ],
-  },
-  {
-    id: 3,
-    name: "Design & Creativity",
-    category: "Creative",
-    short: "DC",
-    description:
-      "Connect with creative minds, exchange design feedback and explore UI/UX, graphic design and creative ideas.",
-    members: 532,
-    color: "cc-orange",
-    initials: "DC",
-    status: "Public",
-    moderator: "Neha Verma",
-    discussions: [
-      {
-        id: 6,
-        author: "Neha Verma",
-        initials: "NV",
-        time: "3 hours ago",
-        title: "Let's review each other's portfolio",
-        content:
-          "Share your portfolio and get constructive feedback from the community. Let's help each other improve!",
-        replies: 11,
-        tag: "Feedback",
-      },
-      {
-        id: 7,
-        author: "Meera Shah",
-        initials: "MS",
-        time: "Yesterday",
-        title: "Useful free design resources",
-        content:
-          "Sharing some resources that can help beginners get started with UI/UX and visual design.",
-        replies: 6,
-        tag: "Resources",
-      },
-    ],
-    resources: [
-      {
-        name: "UI Design Fundamentals",
-        type: "PDF",
-        size: "2.0 MB",
-        author: "Neha Verma",
-      },
-      {
-        name: "Color & Typography Guide",
-        type: "PDF",
-        size: "1.3 MB",
-        author: "Meera Shah",
-      },
-    ],
-    people: [
-      { name: "Neha Verma", initials: "NV", role: "Moderator", color: "person-purple" },
-      { name: "Meera Shah", initials: "MS", role: "Member", color: "person-orange" },
-      { name: "Ishita Rao", initials: "IR", role: "Member", color: "person-blue" },
-    ],
-  },
-  {
-    id: 4,
-    name: "Placement Preparation",
-    category: "Career",
-    short: "PP",
-    description:
-      "Prepare for internships and placements with interview practice, aptitude preparation and career guidance.",
-    members: 976,
-    color: "cc-green",
-    initials: "PP",
-    status: "Public",
-    moderator: "Rohan Mehta",
-    discussions: [
-      {
-        id: 8,
-        author: "Rohan Mehta",
-        initials: "RM",
-        time: "4 hours ago",
-        title: "How are you preparing for interviews?",
-        content:
-          "Share your preparation strategy, interview experiences and useful resources with other students.",
-        replies: 21,
-        tag: "Interview",
-      },
-    ],
-    resources: [
-      {
-        name: "Aptitude Practice Set",
-        type: "PDF",
-        size: "1.6 MB",
-        author: "Rohan Mehta",
-      },
-    ],
-    people: [
-      { name: "Rohan Mehta", initials: "RM", role: "Moderator", color: "person-green" },
-      { name: "Ananya Singh", initials: "AS", role: "Member", color: "person-blue" },
     ],
   },
 ];
-
-type CommunitiesProps = {
-  onLogout: () => void;
-  onDashboard: () => void;
-  onCampus: () => void;
-  onChat:() => void;
-  isGuest?: boolean;
-};
 
 function Communities({
   onLogout,
@@ -278,8 +67,11 @@ function Communities({
   onCampus,
   onChat,
   isGuest = false,
+  currentUser,
 }: CommunitiesProps) {
-  const [communities, setCommunities] = useState(initialCommunities);
+  const [communities, setCommunities] = useState<Community[]>(fallbackCommunities);
+  const [loading, setLoading] = useState(true);
+  const [backendOffline, setBackendOffline] = useState(false);
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
   const [activeTab, setActiveTab] = useState<
@@ -287,9 +79,71 @@ function Communities({
   >("discussions");
   const [selectedId, setSelectedId] = useState(1);
 
+  const [showPostForm, setShowPostForm] = useState(false);
+  const [postTitle, setPostTitle] = useState("");
+  const [postContent, setPostContent] = useState("");
+  const [postTag, setPostTag] = useState("Discussion");
+  const [expandedDiscussionId, setExpandedDiscussionId] = useState<number | null>(
+    null
+  );
+  const [replyText, setReplyText] = useState("");
+  const [actionError, setActionError] = useState("");
+  const workspaceRef = useRef<HTMLElement | null>(null);
+
+  const handleSelectCommunity = (communityId: number) => {
+    setSelectedId(communityId);
+    setActiveTab("discussions");
+    setExpandedDiscussionId(null);
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const applyCommunitiesResult = (data: Community[]) => {
+    if (data.length > 0) {
+      setCommunities(data);
+      setSelectedId((prev) =>
+        data.some((c) => c.id === prev) ? prev : data[0].id
+      );
+    } else {
+      setCommunities(fallbackCommunities);
+    }
+    setBackendOffline(false);
+  };
+
+  const loadCommunities = () => {
+    setLoading(true);
+    fetchCommunities()
+      .then(applyCommunitiesResult)
+      .catch(() => {
+        setCommunities(fallbackCommunities);
+        setBackendOffline(true);
+      })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetchCommunities()
+      .then((data) => {
+        if (!active) return;
+        applyCommunitiesResult(data);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCommunities(fallbackCommunities);
+        setBackendOffline(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const selectedCommunity =
     communities.find((community) => community.id === selectedId) ??
-    communities[0];
+    communities[0] ??
+    fallbackCommunities[0];
 
   const filteredCommunities = useMemo(() => {
     return communities.filter((community) => {
@@ -298,8 +152,7 @@ function Communities({
         community.description.toLowerCase().includes(search.toLowerCase());
 
       const matchesCategory =
-        activeCategory === "All" ||
-        community.category === activeCategory;
+        activeCategory === "All" || community.category === activeCategory;
 
       return matchesSearch && matchesCategory;
     });
@@ -309,30 +162,88 @@ function Communities({
     (community) => community.status === "Joined"
   ).length;
 
-  const handleJoin = () => {
-    if (isGuest) {
-      alert("Please create an account or log in to join a community.");
-      return;
-    }
+  const totalMembers = communities.reduce(
+    (sum, community) => sum + community.members,
+    0
+  );
 
+  const displayName =
+    currentUser?.full_name ||
+    currentUser?.username ||
+    (isGuest ? "Guest User" : "Student");
+
+  const updateCommunityInState = (updated: Community) => {
     setCommunities((current) =>
       current.map((community) =>
-        community.id === selectedId
-          ? {
-              ...community,
-              status:
-                community.status === "Joined" ? "Public" : "Joined",
-              members:
-                community.status === "Joined"
-                  ? Math.max(0, community.members - 1)
-                  : community.members + 1,
-            }
-          : community
+        community.id === updated.id ? updated : community
       )
     );
   };
 
-  if (!selectedCommunity) return null;
+  const handleJoin = async () => {
+    if (isGuest || !currentUser) {
+      alert("Please create an account or log in to join a community.");
+      return;
+    }
+
+    setActionError("");
+    try {
+      const updated = await toggleJoinCommunity(selectedCommunity.id);
+      updateCommunityInState(updated);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not update membership."
+      );
+    }
+  };
+
+  const handleCreatePost = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!postTitle.trim() || !postContent.trim()) return;
+    setActionError("");
+    try {
+      const updated = await createCommunityDiscussion(selectedCommunity.id, {
+        title: postTitle.trim(),
+        content: postContent.trim(),
+        tag: postTag.trim() || "Discussion",
+      });
+      updateCommunityInState(updated);
+      setPostTitle("");
+      setPostContent("");
+      setShowPostForm(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not publish post."
+      );
+    }
+  };
+
+  const handleAddReply = async (discussionId: number) => {
+    if (!replyText.trim()) return;
+    if (isGuest || !currentUser) {
+      alert("Please log in to reply to discussions.");
+      return;
+    }
+    setActionError("");
+    try {
+      const updated = await addDiscussionReply(
+        selectedCommunity.id,
+        discussionId,
+        replyText.trim()
+      );
+      updateCommunityInState(updated);
+      setReplyText("");
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not post reply."
+      );
+    }
+  };
+
+  const discussionsList = selectedCommunity.discussions ?? [];
+  const resourcesList = selectedCommunity.resources ?? [];
+  const peopleList = selectedCommunity.people ?? [];
+  const moderatorName = selectedCommunity.moderator || "Moderator";
 
   return (
     <div className="dashboard-layout communities-layout">
@@ -340,12 +251,31 @@ function Communities({
         onLogout={onLogout}
         onDashboardClick={onDashboard}
         onCampusClick={onCampus}
-        onCommunitiesClick={() => setSelectedId(1)}
+        onCommunitiesClick={() => setSelectedId(communities[0]?.id ?? 1)}
         onChatClick={onChat}
         activePage="communities"
       />
 
       <main className="dashboard-main communities-main">
+        {backendOffline && (
+          <div className="communities-guest-notice" style={{ marginBottom: "16px", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span>ⓘ</span>
+              <p>
+                Backend API is currently offline (showing preview community). Start FastAPI with{" "}
+                <code>.\.venv\Scripts\uvicorn.exe app.main:app --reload</code> for live MongoDB data.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="community-view-button"
+              style={{ width: "auto", padding: "8px 14px" }}
+              onClick={loadCommunities}
+            >
+              Retry
+            </button>
+          </div>
+        )}
         <header className="dashboard-header communities-header">
           <div className="dashboard-title">
             <h2>Communities</h2>
@@ -359,9 +289,11 @@ function Communities({
             </div>
 
             <div className="dashboard-user">
-              <div className="user-avatar">S</div>
+              <div className="user-avatar">
+                {displayName.slice(0, 1).toUpperCase()}
+              </div>
               <div>
-                <strong>{isGuest ? "Guest User" : "Student"}</strong>
+                <strong>{displayName}</strong>
                 <small>{isGuest ? "Guest Access" : "Member"}</small>
               </div>
             </div>
@@ -379,13 +311,13 @@ function Communities({
               <span>when students connect.</span>
             </h1>
             <p>
-              Discover communities, exchange knowledge and find people
-              who share your passion.
+              Discover communities, exchange knowledge and find people who share
+              your passion.
             </p>
 
             <div className="communities-hero-stats">
               <div>
-                <strong>04</strong>
+                <strong>{communities.length.toString().padStart(2, "0")}</strong>
                 <span>Communities</span>
               </div>
               <div>
@@ -393,7 +325,7 @@ function Communities({
                 <span>Joined by you</span>
               </div>
               <div>
-                <strong>3.6K+</strong>
+                <strong>{(totalMembers / 1000).toFixed(1)}K+</strong>
                 <span>Student members</span>
               </div>
             </div>
@@ -460,9 +392,7 @@ function Communities({
               <button
                 type="button"
                 key={category}
-                className={
-                  activeCategory === category ? "category-active" : ""
-                }
+                className={activeCategory === category ? "category-active" : ""}
                 onClick={() => setActiveCategory(category)}
               >
                 {category}
@@ -477,6 +407,8 @@ function Communities({
                   selectedId === community.id ? "community-card-selected" : ""
                 }`}
                 key={community.id}
+                style={{ cursor: "pointer" }}
+                onClick={() => handleSelectCommunity(community.id)}
               >
                 <div className={`community-card-cover ${community.color}`}>
                   <div className="community-card-monogram">
@@ -512,12 +444,13 @@ function Communities({
                   <button
                     type="button"
                     className="community-view-button"
-                    onClick={() => {
-                      setSelectedId(community.id);
-                      setActiveTab("discussions");
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleSelectCommunity(community.id);
                     }}
                   >
-                    View Community <span>→</span>
+                    {selectedId === community.id ? "Viewing Community" : "View Community"}{" "}
+                    <span>{selectedId === community.id ? "✓" : "→"}</span>
                   </button>
                 </div>
               </article>
@@ -542,7 +475,7 @@ function Communities({
           )}
         </section>
 
-        <section className="community-workspace">
+        <section className="community-workspace" ref={workspaceRef}>
           <div className="communities-section-heading workspace-heading">
             <div>
               <span className="communities-eyebrow">COMMUNITY SPACE</span>
@@ -550,9 +483,21 @@ function Communities({
               <p>Discussions, shared resources and community members.</p>
             </div>
             <span className="workspace-live-label">
-              <i /> Community preview
+              <i />{" "}
+              {loading
+                ? "Syncing MongoDB..."
+                : backendOffline
+                ? "Preview mode"
+                : "Live MongoDB Atlas"}
             </span>
           </div>
+
+          {actionError && (
+            <div className="communities-guest-notice" style={{ marginBottom: "16px" }}>
+              <span>!</span>
+              <p>{actionError}</p>
+            </div>
+          )}
 
           <div className="community-detail-banner">
             <div className={`detail-community-icon ${selectedCommunity.color}`}>
@@ -576,7 +521,9 @@ function Communities({
               }`}
               onClick={handleJoin}
             >
-              {selectedCommunity.status === "Joined" ? "✓ Joined" : "＋ Join Community"}
+              {selectedCommunity.status === "Joined"
+                ? "✓ Joined"
+                : "＋ Join Community"}
             </button>
           </div>
 
@@ -613,55 +560,205 @@ function Communities({
                       <h3>Latest Discussions</h3>
                       <p>What's happening in this community</p>
                     </div>
-                    <span>{selectedCommunity.discussions.length} posts</span>
+                    <span>{discussionsList.length} posts</span>
                   </div>
 
-                  {!isGuest && selectedCommunity.status === "Joined" && (
-                    <div className="discussion-composer">
-                      <div className="composer-avatar">S</div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          alert("Creating and publishing posts will be enabled with the backend.")
-                        }
-                      >
-                        Share something with your community...
-                    </button>
-                  </div>
+                  {!isGuest && currentUser && selectedCommunity.status === "Joined" && (
+                    <div style={{ marginBottom: "18px" }}>
+                      {!showPostForm ? (
+                        <div className="discussion-composer">
+                          <div className="composer-avatar">
+                            {displayName.slice(0, 1).toUpperCase()}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowPostForm(true)}
+                          >
+                            Share something with your community...
+                          </button>
+                        </div>
+                      ) : (
+                        <form
+                          onSubmit={handleCreatePost}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "10px",
+                            padding: "16px",
+                            borderRadius: "14px",
+                            background: "#f8fafc",
+                            border: "1px solid #e2e8f0",
+                          }}
+                        >
+                          <input
+                            type="text"
+                            placeholder="Discussion title..."
+                            value={postTitle}
+                            onChange={(e) => setPostTitle(e.target.value)}
+                            required
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: "8px",
+                              border: "1px solid #cbd5e1",
+                            }}
+                          />
+                          <textarea
+                            placeholder="Write your thoughts or question..."
+                            value={postContent}
+                            onChange={(e) => setPostContent(e.target.value)}
+                            rows={3}
+                            required
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: "8px",
+                              border: "1px solid #cbd5e1",
+                            }}
+                          />
+                          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                            <input
+                              type="text"
+                              placeholder="Tag (e.g. Projects)"
+                              value={postTag}
+                              onChange={(e) => setPostTag(e.target.value)}
+                              style={{
+                                padding: "8px 10px",
+                                borderRadius: "8px",
+                                border: "1px solid #cbd5e1",
+                                width: "160px",
+                              }}
+                            />
+                            <button type="submit" className="community-join-button">
+                              Publish Post
+                            </button>
+                            <button
+                              type="button"
+                              className="community-view-button"
+                              style={{ width: "auto", padding: "10px 16px" }}
+                              onClick={() => setShowPostForm(false)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
                   )}
 
                   <div className="discussion-list">
-                    {selectedCommunity.discussions.map((discussion) => (
-                      <article className="discussion-card" key={discussion.id}>
-                        <div className="discussion-author-row">
-                          <div className="discussion-avatar">
-                            {discussion.initials}
-                          </div>
-                          <div className="discussion-author-info">
-                            <strong>{discussion.author}</strong>
-                            <span>{discussion.time}</span>
-                          </div>
-                          <span className="discussion-tag">
-                            {discussion.tag}
-                          </span>
-                        </div>
+                    {discussionsList.map((discussion) => {
+                      const repliesList: DiscussionReply[] = Array.isArray(
+                        discussion.replies
+                      )
+                        ? discussion.replies
+                        : [];
+                      const replyCount =
+                        typeof discussion.repliesCount === "number"
+                          ? discussion.repliesCount
+                          : typeof discussion.replies === "number"
+                          ? discussion.replies
+                          : repliesList.length;
+                      const isExpanded = expandedDiscussionId === discussion.id;
 
-                        <h4>{discussion.title}</h4>
-                        <p>{discussion.content}</p>
+                      return (
+                        <article className="discussion-card" key={discussion.id}>
+                          <div className="discussion-author-row">
+                            <div className="discussion-avatar">
+                              {discussion.initials}
+                            </div>
+                            <div className="discussion-author-info">
+                              <strong>{discussion.author}</strong>
+                              <span>{discussion.time}</span>
+                            </div>
+                            <span className="discussion-tag">
+                              {discussion.tag}
+                            </span>
+                          </div>
 
-                        <div className="discussion-footer">
-                          <span>💬 {discussion.replies} replies</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              alert("Discussion replies will be available after backend integration.")
-                            }
-                          >
-                            View discussion →
-                          </button>
-                        </div>
-                      </article>
-                    ))}
+                          <h4>{discussion.title}</h4>
+                          <p>{discussion.content}</p>
+
+                          <div className="discussion-footer">
+                            <span>💬 {replyCount} replies</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedDiscussionId(
+                                  isExpanded ? null : discussion.id
+                                )
+                              }
+                            >
+                              {isExpanded
+                                ? "Hide discussion ↑"
+                                : "View discussion →"}
+                            </button>
+                          </div>
+
+                          {isExpanded && (
+                            <div
+                              style={{
+                                marginTop: "14px",
+                                paddingTop: "12px",
+                                borderTop: "1px solid #e2e8f0",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "10px",
+                              }}
+                            >
+                              {repliesList.length > 0 ? (
+                                repliesList.map((reply) => (
+                                  <div
+                                    key={reply.id}
+                                    style={{
+                                      padding: "10px 12px",
+                                      borderRadius: "10px",
+                                      background: "#f8fafc",
+                                      fontSize: "13px",
+                                    }}
+                                  >
+                                    <strong>{reply.author}</strong> ·{" "}
+                                    <span style={{ color: "#64748b" }}>
+                                      {reply.time}
+                                    </span>
+                                    <p style={{ margin: "4px 0 0" }}>
+                                      {reply.content}
+                                    </p>
+                                  </div>
+                                ))
+                              ) : (
+                                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>
+                                  No replies stored yet. Be the first to reply!
+                                </p>
+                              )}
+
+                              {!isGuest && currentUser && (
+                                <div style={{ display: "flex", gap: "8px" }}>
+                                  <input
+                                    type="text"
+                                    placeholder="Write a reply..."
+                                    value={replyText}
+                                    onChange={(e) => setReplyText(e.target.value)}
+                                    style={{
+                                      flex: 1,
+                                      padding: "8px 12px",
+                                      borderRadius: "8px",
+                                      border: "1px solid #cbd5e1",
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="community-join-button"
+                                    style={{ padding: "8px 14px" }}
+                                    onClick={() => handleAddReply(discussion.id)}
+                                  >
+                                    Reply
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -673,22 +770,25 @@ function Communities({
                       <h3>Shared Resources</h3>
                       <p>Useful learning material shared by members.</p>
                     </div>
-                    <span>{selectedCommunity.resources.length} files</span>
+                    <span>{resourcesList.length} files</span>
                   </div>
 
-                  {selectedCommunity.resources.map((resource, index) => (
+                  {resourcesList.map((resource, index) => (
                     <div className="resource-item" key={index}>
                       <div className="resource-file-icon">PDF</div>
                       <div className="resource-info">
                         <strong>{resource.name}</strong>
                         <span>
-                          {resource.type} · {resource.size} · By {resource.author}
+                          {resource.type} · {resource.size} · By{" "}
+                          {resource.author}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() =>
-                          alert("Resource downloads will be available after backend integration.")
+                          alert(
+                            `${resource.name} (${resource.type}, ${resource.size}) metadata loaded from MongoDB.`
+                          )
                         }
                         aria-label={`Download ${resource.name}`}
                       >
@@ -706,11 +806,13 @@ function Communities({
                       <h3>Community Members</h3>
                       <p>Meet the people in this community.</p>
                     </div>
-                    <span>{selectedCommunity.members.toLocaleString()} members</span>
+                    <span>
+                      {selectedCommunity.members.toLocaleString()} members
+                    </span>
                   </div>
 
                   <div className="community-member-grid">
-                    {selectedCommunity.people.map((person) => (
+                    {peopleList.map((person) => (
                       <div className="community-member-card" key={person.name}>
                         <div className={`member-avatar ${person.color}`}>
                           {person.initials}
@@ -734,7 +836,9 @@ function Communities({
 
                 <div className="community-side-stat">
                   <span>Total members</span>
-                  <strong>{selectedCommunity.members.toLocaleString()}</strong>
+                  <strong>
+                    {selectedCommunity.members.toLocaleString()}
+                  </strong>
                 </div>
                 <div className="community-side-stat">
                   <span>Category</span>
@@ -751,20 +855,20 @@ function Communities({
                 <h3>Moderators</h3>
                 <div className="moderator-preview">
                   <div className="moderator-avatar">
-                    {selectedCommunity.moderator
+                    {moderatorName
                       .split(" ")
+                      .filter(Boolean)
                       .map((part) => part[0])
                       .join("")}
                   </div>
                   <div>
-                    <strong>{selectedCommunity.moderator}</strong>
+                    <strong>{moderatorName}</strong>
                     <span>Community Moderator</span>
                   </div>
                 </div>
               </div>
 
               <div className="community-side-card community-guidelines">
-                
                 <h3>Community Guidelines</h3>
                 <ul>
                   <li>Respect every member.</li>

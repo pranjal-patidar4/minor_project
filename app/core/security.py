@@ -105,6 +105,19 @@ async def get_current_user(
     return UserResponse.from_mongo(user_doc)
 
 
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db=Depends(get_database),
+) -> UserResponse | None:
+    """Resolve the current user if a valid Bearer JWT is present, otherwise return None."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    try:
+        return await get_current_user(credentials=credentials, db=db)
+    except HTTPException:
+        return None
+
+
 def require_roles(*allowed_roles: str) -> Callable[..., UserResponse]:
     """Dependency factory for enforcing role-based access control on endpoints."""
 

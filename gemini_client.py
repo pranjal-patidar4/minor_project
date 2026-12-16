@@ -6,17 +6,19 @@ from google.genai import errors
 
 load_dotenv()
 
-MODEL_NAME = "gemini-3.5-flash-lite"
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 MAX_RETRIES = 3
 WAIT_SECONDS = 5
 
-api_key = os.getenv("GEMINI_API_KEY")
 
-# API key check
-if not api_key or api_key == "abhi_key_nahi_hai":
-    client = None
-else:
-    client = genai.Client(api_key=api_key)
+def _get_client():
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or api_key == "abhi_key_nahi_hai":
+        load_dotenv(override=True)
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or api_key == "abhi_key_nahi_hai":
+        return None
+    return genai.Client(api_key=api_key)
 
 
 def ask_gemini(prompt):
@@ -25,6 +27,7 @@ def ask_gemini(prompt):
         return "Error: Kuch likha nahi gaya. Pehle apna sawal ya topic likho."
 
     # 2. API key check
+    client = _get_client()
     if client is None:
         return "Error: API key nahi mili. .env file mein GEMINI_API_KEY sahi se likho."
 

@@ -1,73 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Sidebar from "../components/Sidebar";
+import { fetchStudents, type Student } from "../lib/api";
 import "./StudentProfile.css";
 
-export type Student = {
-  id: number;
-  name: string;
-  initials: string;
-  college: string;
-  department: string;
-  year: string;
-  skills: string[];
-};
-
-const students: Student[] = [
-  {
-    id: 1,
-    name: "Aarav Sharma",
-    initials: "AS",
-    college: "Acropolis Institute",
-    department: "Computer Science",
-    year: "3rd Year",
-    skills: ["Python", "React", "SQL"],
-  },
-  {
-    id: 2,
-    name: "Priya Verma",
-    initials: "PV",
-    college: "Acropolis Institute",
-    department: "Information Technology",
-    year: "2nd Year",
-    skills: ["Java", "UI/UX", "Figma"],
-  },
-  {
-    id: 3,
-    name: "Rahul Kumar",
-    initials: "RK",
-    college: "Acropolis Institute",
-    department: "Computer Science",
-    year: "3rd Year",
-    skills: ["C++", "DSA", "Python"],
-  },
-  {
-    id: 4,
-    name: "Sneha Patel",
-    initials: "SP",
-    college: "IIT Indore",
-    department: "Electrical Engineering",
-    year: "2nd Year",
-    skills: ["MATLAB", "Python", "Research"],
-  },
-  {
-    id: 5,
-    name: "Karan Mehta",
-    initials: "KM",
-    college: "IIT Indore",
-    department: "Computer Science",
-    year: "4th Year",
-    skills: ["Machine Learning", "Python", "SQL"],
-  },
-  {
-    id: 6,
-    name: "Ananya Gupta",
-    initials: "AG",
-    college: "Acropolis Institute",
-    department: "Computer Science",
-    year: "1st Year",
-    skills: ["HTML", "CSS", "JavaScript"],
-  },
-];
+export type { Student };
 
 type StudentProfileProps = {
   isVisible: boolean;
@@ -90,10 +26,21 @@ function StudentProfile({
   onChat,
   onProfile,
 }: StudentProfileProps) {
+  const [students, setStudents] = useState<Student[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [college, setCollege] = useState("All Colleges");
   const [department, setDepartment] = useState("All Departments");
   const [year, setYear] = useState("All Years");
+
+  useEffect(() => {
+    fetchStudents()
+      .then(setStudents)
+      .catch(() => {
+        setStudents([]);
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredStudents = useMemo(() => {
     return students.filter((student) => {
@@ -114,7 +61,7 @@ function StudentProfile({
 
       return searchMatch && collegeMatch && departmentMatch && yearMatch;
     });
-  }, [search, college, department, year]);
+  }, [students, search, college, department, year]);
 
   return (
     <div
@@ -141,7 +88,7 @@ function StudentProfile({
 
           <div className="directory-count">
             <strong>{filteredStudents.length}</strong>
-            <small>Students found</small>
+            <small>{loading ? "Loading..." : "Students found"}</small>
           </div>
         </div>
 
@@ -229,8 +176,12 @@ function StudentProfile({
           ) : (
             <div className="directory-empty">
               <span>⌕</span>
-              <h3>No students found</h3>
-              <p>Try changing your search or filters.</p>
+              <h3>{loading ? "Loading students..." : "No students found"}</h3>
+              <p>
+                {loading
+                  ? "Fetching student profiles from MongoDB."
+                  : "Try changing your search or filters."}
+              </p>
             </div>
           )}
         </section>

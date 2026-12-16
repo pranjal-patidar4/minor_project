@@ -1,0 +1,65 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class CreateDiscussionRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    content: str = Field(..., min_length=3, max_length=2000)
+    tag: str = Field(default="General", min_length=1, max_length=40)
+
+
+class CreateReplyRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=1000)
+
+
+class CreateConversationRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    type: Literal["direct", "groups"] = "direct"
+    status: str = Field(default="Student", max_length=40)
+
+
+class SendMessageRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+class ExplainAIRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=200)
+
+
+class ProjectsAIRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=200)
+    level: Literal["beginner", "intermediate", "advanced"] = "beginner"
+
+
+class QuizAIRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=200)
+
+
+class ChatAIRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1000)
+
+
+class CreateFileRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=160)
+    subject: str = Field(..., min_length=2, max_length=80)
+    fileType: str = Field(default="PDF", min_length=1, max_length=16)
+    size: str = Field(default="1.0 MB", min_length=1, max_length=24)
+    description: str = Field(default="", max_length=500)
+    url: str = Field(default="", max_length=300)
+
+
+class CreateAnnouncementRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=200)
+    tag: str = Field(default="Campus Update", min_length=1, max_length=40)
+
+
+class CreateEventRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    date: str = Field(..., min_length=2, max_length=60)
+    location: str = Field(..., min_length=2, max_length=100)
+
+
+class UpdateUserRoleRequest(BaseModel):
+    role: Literal["member", "admin"]
+

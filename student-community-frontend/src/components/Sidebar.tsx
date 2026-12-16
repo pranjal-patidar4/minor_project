@@ -1,6 +1,18 @@
 import { useState } from "react";
 import "./Sidebar.css";
 
+export type SidebarPage =
+  | "dashboard"
+  | "campus"
+  | "communities"
+  | "chat"
+  | "files"
+  | "profile"
+  | "announcements"
+  | "ai-assistant"
+  | "admin"
+  | "settings";
+
 type SidebarProps = {
   onLogout: () => void;
   onDashboardClick?: () => void;
@@ -8,7 +20,7 @@ type SidebarProps = {
   onCommunitiesClick?: () => void;
   onChatClick?: () => void;
   onProfileClick?: () => void;
-  activePage?: "dashboard" | "campus" | "communities" | "chat" | "profile";
+  activePage?: SidebarPage;
 };
 
 function Sidebar({
@@ -24,6 +36,15 @@ function Sidebar({
 
   const closeMenu = () => setMenuOpen(false);
 
+  const navigate = (page: SidebarPage, fallback?: () => void) => {
+    closeMenu();
+    if (fallback) {
+      fallback();
+    } else {
+      window.dispatchEvent(new CustomEvent("navigate-page", { detail: page }));
+    }
+  };
+
   return (
     <>
       <button
@@ -35,9 +56,7 @@ function Sidebar({
         <span>{menuOpen ? "CLOSE" : "MENU"}</span>
       </button>
 
-      {menuOpen && (
-        <div className="sidebar-overlay" onClick={closeMenu} />
-      )}
+      {menuOpen && <div className="sidebar-overlay" onClick={closeMenu} />}
 
       <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
         <div className="sidebar-logo">
@@ -46,57 +65,114 @@ function Sidebar({
         </div>
 
         <nav className="sidebar-menu">
-          <a href="/dashboard" className={`sidebar-link ${activePage === "dashboard" ? "active" : ""}`}
-            onClick={(e) => { e.preventDefault(); closeMenu(); onDashboardClick?.(); }}>
+          <a
+            href="/dashboard"
+            className={`sidebar-link ${activePage === "dashboard" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("dashboard", onDashboardClick);
+            }}
+          >
             <span>⌂</span> Dashboard
           </a>
 
-          <a href="/campus" className={`sidebar-link ${activePage === "campus" ? "active" : ""}`}
-            onClick={(e) => { e.preventDefault(); closeMenu(); onCampusClick?.(); }}>
+          <a
+            href="/campus"
+            className={`sidebar-link ${activePage === "campus" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("campus", onCampusClick);
+            }}
+          >
             <span>▦</span> Campus Explorer
           </a>
 
-          <a href="/communities" className={`sidebar-link ${activePage === "communities" ? "active" : ""}`}
-            onClick={(e) => { e.preventDefault(); closeMenu(); onCommunitiesClick?.(); }}>
+          <a
+            href="/communities"
+            className={`sidebar-link ${activePage === "communities" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("communities", onCommunitiesClick);
+            }}
+          >
             <span>♧</span> Communities
           </a>
 
-          <a href="/chat" className={`sidebar-link ${activePage === "chat" ? "active" : ""}`}
-            onClick={(e) => { e.preventDefault(); closeMenu(); onChatClick?.(); }}>
+          <a
+            href="/chat"
+            className={`sidebar-link ${activePage === "chat" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("chat", onChatClick);
+            }}
+          >
             <span>▤</span> Direct / Group Chat
           </a>
 
-          <a href="/files" className="sidebar-link" onClick={(e) => e.preventDefault()}>
+          <a
+            href="/files"
+            className={`sidebar-link ${activePage === "files" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("files");
+            }}
+          >
             <span>▣</span> Files / Notes
           </a>
 
-          <a href="/profile" className={`sidebar-link ${activePage === "profile" ? "active" : ""}`}
-            onClick={(e) => { e.preventDefault(); closeMenu(); onProfileClick?.(); }}>
+          <a
+            href="/profile"
+            className={`sidebar-link ${activePage === "profile" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("profile", onProfileClick);
+            }}
+          >
             <span>♙</span> Student Profile
           </a>
 
-          <a href="/announcements" className="sidebar-link" onClick={(e) => e.preventDefault()}>
+          <a
+            href="/announcements"
+            className={`sidebar-link ${activePage === "announcements" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("announcements");
+            }}
+          >
             <span>♢</span> Announcements
           </a>
 
-          <a href="/rooms" className="sidebar-link" onClick={(e) => e.preventDefault()}>
-            <span>◉</span> Voice / Video Room
-          </a>
-
-          <a href="/ai-assistant" className="sidebar-link"
+          <a
+            href="/ai-assistant"
+            className={`sidebar-link ${activePage === "ai-assistant" ? "active" : ""}`}
             onClick={(e) => {
               e.preventDefault();
               closeMenu();
               window.dispatchEvent(new Event("open-ai-assistant"));
-            }}>
+            }}
+          >
             <span>✧</span> AI Assistant
           </a>
 
-          <a href="/admin" className="sidebar-link" onClick={(e) => e.preventDefault()}>
+          <a
+            href="/admin"
+            className={`sidebar-link ${activePage === "admin" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("admin");
+            }}
+          >
             <span>♧</span> Admin / Teacher
           </a>
 
-          <a href="/settings" className="sidebar-link" onClick={(e) => e.preventDefault()}>
+          <a
+            href="/settings"
+            className={`sidebar-link ${activePage === "settings" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("settings");
+            }}
+          >
             <span>⚙</span> Settings
           </a>
         </nav>

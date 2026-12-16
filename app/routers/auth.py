@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
+from bson import ObjectId
+
 from app.core.config import get_settings
 from app.core.database import get_database
 from app.core.security import (
@@ -15,6 +17,7 @@ from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     TokenResponse,
+    UpdateProfileRequest,
     UserResponse,
 )
 
@@ -127,3 +130,27 @@ async def get_me(
     current_user: UserResponse = Depends(get_current_user),
 ) -> UserResponse:
     return current_user
+
+
+@router.patch(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update current authenticated user profile",
+)
+async def update_me(
+    payload: UpdateProfileRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> UserResponse:
+    updates = {
+        "full_name": payload.full_name.strip() if payload.full_name else None,
+        "college": payload.college.strip() if payload.college else None,
+        "department": payload.department.strip() if payload.department else None,
+        "year": payload.year.strip() if payload.year else None,
+        "bio": payload.bio.strip() if payload.bio else None,
+        "updated_at": datetime.now(timezone.utc),
+    }
+    await db["users"].update_one({"_id": ObjectId(current_user.id)}, {"$set": updates})
+    updated_doc = await db["users"].find_one({"_id": ObjectId(current_user.id)})
+    return UserResponse.from_mongo(updated_doc)
