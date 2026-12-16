@@ -1,0 +1,123 @@
+import Sidebar from "../components/Sidebar";
+import type { Student } from "./StudentProfile";
+import "./StudentDetail.css";
+
+type StudentDetailProps = {
+  student: Student;
+  onBack: () => void;
+  onLogout: () => void;
+  onDashboard: () => void;
+  onCampus: () => void;
+  onCommunities: () => void;
+  onChat: () => void;
+  onProfile: () => void;
+};
+
+function StudentDetail({
+  student,
+  onBack,
+  onLogout,
+  onDashboard,
+  onCampus,
+  onCommunities,
+  onChat,
+  onProfile,
+}: StudentDetailProps) {
+  return (
+    <div className="student-detail-page">
+      <Sidebar
+        onLogout={onLogout}
+        onDashboardClick={onDashboard}
+        onCampusClick={onCampus}
+        onCommunitiesClick={onCommunities}
+        onChatClick={onChat}
+        onProfileClick={onProfile}
+        activePage="profile"
+      />
+
+      <main className="student-detail-main">
+        <button className="student-detail-back" onClick={onBack} type="button">
+          ← Back to Students
+        </button>
+
+        <section className="student-detail-header">
+          <div className="student-detail-identity">
+            <div className="student-detail-initials">{student.initials}</div>
+
+            <div>
+              <span className="student-detail-eyebrow">STUDENT PROFILE</span>
+              <h1>{student.name}</h1>
+              <p>{student.department}</p>
+              <div className="student-detail-tags">
+                <span>{student.college}</span>
+                <span>{student.year}</span>
+              </div>
+            </div>
+          </div>
+          <span className="student-detail-status">Student</span>
+        </section>
+
+        <div className="student-detail-grid">
+          <section className="student-detail-card student-detail-about">
+            <h2>About</h2>
+            <p>
+              No introduction added yet. This student can add a short bio to
+              tell others about their interests and academic journey.
+            </p>
+          </section>
+
+          <section className="student-detail-card">
+            <h2>Education</h2>
+            <div className="student-detail-info">
+              <span>College</span>
+              <strong>{student.college}</strong>
+            </div>
+            <div className="student-detail-info">
+              <span>Department</span>
+              <strong>{student.department}</strong>
+            </div>
+            <div className="student-detail-info">
+              <span>Academic Year</span>
+              <strong>{student.year}</strong>
+            </div>
+          </section>
+
+          <section className="student-detail-card">
+            <h2>Skills</h2>
+            <div className="student-detail-skills">
+              {student.skills.map((skill) => (
+                <span key={skill}>{skill}</span>
+              ))}
+            </div>
+          </section>
+
+          <section className="student-detail-card">
+            <h2>Projects</h2>
+            <div className="student-detail-empty">
+              <span>▣</span>
+              <p>No projects added yet.</p>
+            </div>
+          </section>
+
+          <section className="student-detail-card">
+            <h2>GitHub Profile</h2>
+            <div className="student-detail-empty">
+              <span>⌘</span>
+              <p>GitHub profile not added yet.</p>
+            </div>
+          </section>
+
+          <section className="student-detail-card">
+            <h2>Achievements</h2>
+            <div className="student-detail-empty">
+              <span>✦</span>
+              <p>No achievements added yet.</p>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default StudentDetail;

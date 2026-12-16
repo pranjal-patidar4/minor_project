@@ -4,16 +4,18 @@ import CampusExplorer from "./pages/CampusExplorer";
 import Communities from "./pages/Communities";
 import Chat from "./pages/Chat";
 import AIAssistant from "./pages/AIAssistant";
-import StudentProfile from "./pages/StudentProfile";
+import StudentProfile, { type Student } from "./pages/StudentProfile";
+import StudentDetail from "./pages/StudentDetail";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<
-    "dashboard" | "login" | "signup" | "campus" | "communities" | "chat" | "ai-assistant" | "profile"
+    "dashboard" | "login" | "signup" | "campus" | "communities" | "chat" | "ai-assistant" | "profile" | "student-detail"
   >("dashboard");
 
   const [isGuest, setIsGuest] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
   useEffect(() => {
     const openAIAssistant = () => setCurrentPage("ai-assistant");
@@ -27,8 +29,43 @@ function App() {
 
   const handleLogout = () => {
     setIsGuest(false);
+    setSelectedStudent(null);
     setCurrentPage("login");
   };
+
+  // Keep the directory mounted so its search and filters are preserved.
+  if (currentPage === "profile" || currentPage === "student-detail") {
+    return (
+      <>
+        <StudentProfile
+          isVisible={currentPage === "profile"}
+          onViewStudent={(student) => {
+            setSelectedStudent(student);
+            setCurrentPage("student-detail");
+          }}
+          onLogout={handleLogout}
+          onDashboard={() => setCurrentPage("dashboard")}
+          onCampus={() => setCurrentPage("campus")}
+          onCommunities={() => setCurrentPage("communities")}
+          onChat={() => setCurrentPage("chat")}
+          onProfile={() => setCurrentPage("profile")}
+        />
+
+        {currentPage === "student-detail" && selectedStudent && (
+          <StudentDetail
+            student={selectedStudent}
+            onBack={() => setCurrentPage("profile")}
+            onLogout={handleLogout}
+            onDashboard={() => setCurrentPage("dashboard")}
+            onCampus={() => setCurrentPage("campus")}
+            onCommunities={() => setCurrentPage("communities")}
+            onChat={() => setCurrentPage("chat")}
+            onProfile={() => setCurrentPage("profile")}
+          />
+        )}
+      </>
+    );
+  }
 
   if (currentPage === "login") {
     return (
@@ -89,19 +126,6 @@ function App() {
         onCampus={() => setCurrentPage("campus")}
         onCommunities={() => setCurrentPage("communities")}
         onChat={() => setCurrentPage("chat")}
-      />
-    );
-  }
-
-  if (currentPage === "profile") {
-    return (
-      <StudentProfile
-        onLogout={handleLogout}
-        onDashboard={() => setCurrentPage("dashboard")}
-        onCampus={() => setCurrentPage("campus")}
-        onCommunities={() => setCurrentPage("communities")}
-        onChat={() => setCurrentPage("chat")}
-        onProfile={() => setCurrentPage("profile")}
       />
     );
   }

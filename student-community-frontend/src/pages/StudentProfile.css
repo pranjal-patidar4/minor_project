@@ -1,88 +1,107 @@
+/* Main Layout */
 .student-profile-page {
   display: flex;
   min-height: 100vh;
   width: 100%;
-  background: #f7f7fc;
+  background: #f6f4fb;
 }
 
 .student-profile-main {
   flex: 1;
   min-width: 0;
-  padding: 30px;
+  padding: 32px;
   box-sizing: border-box;
 }
 
+/* Page Heading */
 .student-profile-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  margin-bottom: 28px;
+  margin-bottom: 30px;
 }
 
 .student-profile-heading span {
   color: #7650b5;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
 }
 
 .student-profile-heading h1 {
-  margin: 8px 0;
+  margin: 9px 0;
   color: #241044;
-  font-size: 30px;
+  font-size: 31px;
+  font-weight: 750;
+  letter-spacing: -0.7px;
 }
 
 .student-profile-heading p {
   margin: 0;
   color: #777387;
   font-size: 14px;
+  line-height: 1.6;
 }
 
+/* Student Count */
 .directory-count {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 105px;
-  padding: 13px;
-  background: #fff;
-  border: 1px solid #eee8f7;
-  border-radius: 12px;
+  min-width: 110px;
+  padding: 15px;
+  background: linear-gradient(145deg, #ffffff, #f3edfc);
+  border: 1px solid #e8def7;
+  border-radius: 14px;
+  box-shadow: 0 5px 16px rgba(75, 45, 120, 0.06);
 }
 
 .directory-count strong {
   color: #6841a5;
-  font-size: 25px;
+  font-size: 27px;
+  font-weight: 750;
 }
 
 .directory-count small {
+  margin-top: 3px;
   color: #777387;
   font-size: 11px;
+  font-weight: 500;
 }
 
+/* Search Section */
 .directory-search-section {
-  padding: 20px;
+  padding: 22px;
   background: #fff;
-  border: 1px solid #eeeaf4;
-  border-radius: 14px;
-  margin-bottom: 28px;
+  border: 1px solid #eee8f6;
+  border-radius: 16px;
+  margin-bottom: 30px;
+  box-shadow: 0 5px 20px rgba(49, 27, 79, 0.035);
 }
 
 .directory-search {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 48px;
-  padding: 0 15px;
-  background: #f8f7fb;
-  border: 1px solid #e9e5f0;
-  border-radius: 9px;
+  height: 50px;
+  padding: 0 16px;
+  background: #faf9fd;
+  border: 1px solid #e8e2f1;
+  border-radius: 10px;
+  transition: 0.25s ease;
+}
+
+.directory-search:focus-within {
+  background: #fff;
+  border-color: #8865c1;
+  box-shadow: 0 0 0 3px rgba(118, 80, 181, 0.10);
 }
 
 .directory-search span {
   color: #8063aa;
-  font-size: 25px;
+  font-size: 26px;
 }
 
 .directory-search input {
@@ -95,110 +114,144 @@
   font-size: 14px;
 }
 
+.directory-search input::placeholder {
+  color: #aaa4b5;
+}
+
+/* Filters */
 .directory-filters {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-top: 15px;
+  gap: 13px;
+  margin-top: 16px;
 }
 
 .directory-filters select {
   width: 100%;
-  height: 43px;
-  padding: 0 12px;
-  border: 1px solid #e8e3ef;
-  border-radius: 8px;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid #e9e4f0;
+  border-radius: 9px;
   background: #fff;
   color: #514b60;
   outline: none;
   font-size: 13px;
+  cursor: pointer;
+  transition: 0.2s ease;
 }
 
+.directory-filters select:hover {
+  border-color: #b8a1da;
+}
+
+.directory-filters select:focus {
+  border-color: #8060b4;
+  box-shadow: 0 0 0 3px rgba(118, 80, 181, 0.08);
+}
+
+/* Results Heading */
 .directory-results-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 17px;
+  margin-bottom: 18px;
 }
 
 .directory-results-heading h2 {
   margin: 0;
   color: #281744;
   font-size: 20px;
+  font-weight: 700;
 }
 
 .directory-results-heading span {
-  color: #888197;
-  font-size: 13px;
+  padding: 6px 11px;
+  color: #7650b5;
+  background: #eee8f8;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
+/* Student Grid */
 .student-directory-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 19px;
 }
 
+/* Student Card */
 .student-directory-card {
   min-width: 0;
-  padding: 20px;
+  padding: 21px;
   background: #fff;
-  border: 1px solid #eeeaf4;
-  border-radius: 13px;
-  transition: transform 0.2s, box-shadow 0.2s;
+  border: 1px solid #eee8f5;
+  border-radius: 15px;
+  box-shadow: 0 4px 14px rgba(49, 27, 79, 0.035);
+  transition: transform 0.25s ease, box-shadow 0.25s ease,
+    border-color 0.25s ease;
 }
 
 .student-directory-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 8px 22px rgba(49, 27, 79, 0.08);
+  transform: translateY(-5px);
+  border-color: #d9c9ee;
+  box-shadow: 0 12px 27px rgba(49, 27, 79, 0.09);
 }
 
 .student-card-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 15px;
+  margin-bottom: 17px;
 }
 
+/* Avatar */
 .student-card-avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
+  border: 3px solid #f4effb;
   border-radius: 50%;
-  background: #eee7fa;
+  background: linear-gradient(145deg, #eee5fa, #dfd1f3);
   color: #6841a5;
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 750;
+  box-shadow: 0 3px 9px rgba(104, 65, 165, 0.10);
 }
 
+/* Student Badge */
 .student-card-badge {
-  padding: 5px 10px;
+  padding: 6px 11px;
   border-radius: 20px;
   background: #f1edfa;
   color: #7553a8;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0;
 }
 
+/* Student Details */
 .student-directory-card h3 {
-  margin: 0 0 5px;
+  margin: 0 0 6px;
   color: #29213a;
   font-size: 17px;
+  font-weight: 700;
 }
 
 .student-card-department {
-  margin: 0 0 15px;
+  margin: 0 0 16px;
   color: #80798c;
   font-size: 13px;
+  line-height: 1.5;
 }
 
 .student-card-education {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 12px 0;
+  gap: 10px;
+  padding: 13px 0;
   border-top: 1px solid #f0edf4;
   border-bottom: 1px solid #f0edf4;
 }
@@ -208,55 +261,71 @@
   font-size: 12px;
 }
 
+/* Skills */
 .student-card-skills {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
-  margin: 14px 0;
+  gap: 8px;
+  margin: 15px 0;
 }
 
 .student-card-skills span {
-  padding: 5px 9px;
-  border-radius: 6px;
-  background: #f5f2fa;
+  padding: 6px 10px;
+  border: 1px solid #eee7f7;
+  border-radius: 7px;
+  background: #f7f4fb;
   color: #67469a;
   font-size: 11px;
+  font-weight: 550;
+  transition: 0.2s ease;
 }
 
+.student-card-skills span:hover {
+  background: #eee6fa;
+  border-color: #d9c9ee;
+}
+
+/* View Profile Button */
 .student-view-button {
   width: 100%;
-  height: 39px;
+  height: 41px;
+  margin-top: 2px;
   border: 1px solid #7650b5;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #fff;
   color: #6841a5;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
-  transition: 0.2s;
+  transition: 0.25s ease;
 }
 
 .student-view-button:hover {
-  background: #6841a5;
+  background: linear-gradient(110deg, #7650b5, #5b3695);
+  border-color: #6841a5;
   color: #fff;
+  box-shadow: 0 5px 13px rgba(104, 65, 165, 0.18);
 }
 
+/* Empty State */
 .directory-empty {
-  padding: 55px 15px;
+  padding: 60px 15px;
   text-align: center;
   background: #fff;
-  border: 1px solid #eeeaf4;
-  border-radius: 13px;
+  border: 1px solid #eee8f5;
+  border-radius: 15px;
+  box-shadow: 0 4px 14px rgba(49, 27, 79, 0.03);
 }
 
 .directory-empty > span {
   color: #7650b5;
-  font-size: 35px;
+  font-size: 38px;
 }
 
 .directory-empty h3 {
-  margin: 10px 0 5px;
+  margin: 12px 0 6px;
   color: #302344;
+  font-size: 17px;
 }
 
 .directory-empty p {
@@ -265,12 +334,18 @@
   font-size: 13px;
 }
 
+/* Tablet */
 @media (max-width: 1100px) {
   .student-directory-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .student-profile-main {
+    padding: 25px;
+  }
 }
 
+/* Mobile */
 @media (max-width: 700px) {
   .student-profile-main {
     padding: 80px 15px 20px;
@@ -278,6 +353,8 @@
 
   .student-profile-heading {
     align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 22px;
   }
 
   .student-profile-heading h1 {
@@ -292,6 +369,7 @@
   .directory-count {
     min-width: 75px;
     padding: 10px 7px;
+    border-radius: 11px;
   }
 
   .directory-count strong {
@@ -304,6 +382,17 @@
 
   .directory-search-section {
     padding: 14px;
+    margin-bottom: 24px;
+    border-radius: 13px;
+  }
+
+  .directory-search {
+    height: 46px;
+    padding: 0 11px;
+  }
+
+  .directory-search input {
+    font-size: 12px;
   }
 
   .directory-filters {
@@ -311,8 +400,16 @@
     gap: 9px;
   }
 
+  .directory-filters select {
+    height: 42px;
+  }
+
   .student-directory-grid {
     grid-template-columns: 1fr;
-    gap: 13px;
+    gap: 14px;
+  }
+
+  .student-directory-card {
+    padding: 19px;
   }
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import Sidebar from "../components/Sidebar";
 import "./StudentProfile.css";
 
-type Student = {
+export type Student = {
   id: number;
   name: string;
   initials: string;
@@ -70,6 +70,8 @@ const students: Student[] = [
 ];
 
 type StudentProfileProps = {
+  isVisible: boolean;
+  onViewStudent: (student: Student) => void;
   onLogout: () => void;
   onDashboard: () => void;
   onCampus: () => void;
@@ -79,6 +81,8 @@ type StudentProfileProps = {
 };
 
 function StudentProfile({
+  isVisible,
+  onViewStudent,
   onLogout,
   onDashboard,
   onCampus,
@@ -106,15 +110,17 @@ function StudentProfile({
         department === "All Departments" ||
         student.department === department;
 
-      const yearMatch =
-        year === "All Years" || student.year === year;
+      const yearMatch = year === "All Years" || student.year === year;
 
       return searchMatch && collegeMatch && departmentMatch && yearMatch;
     });
   }, [search, college, department, year]);
 
   return (
-    <div className="student-profile-page">
+    <div
+      className="student-profile-page"
+      style={{ display: isVisible ? "flex" : "none" }}
+    >
       <Sidebar
         onLogout={onLogout}
         onDashboardClick={onDashboard}
@@ -132,6 +138,7 @@ function StudentProfile({
             <h1>Student Directory</h1>
             <p>Discover and connect with students in your campus community.</p>
           </div>
+
           <div className="directory-count">
             <strong>{filteredStudents.length}</strong>
             <small>Students found</small>
@@ -212,9 +219,7 @@ function StudentProfile({
                   <button
                     type="button"
                     className="student-view-button"
-                    onClick={() =>
-                      alert(`Full profile of ${student.name} will be available in the next step.`)
-                    }
+                    onClick={() => onViewStudent(student)}
                   >
                     View Profile →
                   </button>
