@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/ai-proxy/api/:path*",
-      "destination": "https://student-ai-chatbot-api.onrender.com/api/:path*"
+      "destination": "https://ai-chatbot-api-production-a1c19847.up.railway.app/api/:path*"
     },
     {
       "source": "/(.*)",
