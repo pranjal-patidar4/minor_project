@@ -10,7 +10,8 @@ interface AiApiResponse {
 
 const DEFAULT_AI_API_BASE_URL =
   typeof window !== "undefined" &&
-  window.location.hostname === "pranjal-patidar4.github.io"
+  (window.location.hostname === "pranjal-patidar4.github.io" ||
+    window.location.hostname.endsWith(".vercel.app"))
     ? "https://ai-chatbot-api-production-a1c19847.up.railway.app"
     : "http://127.0.0.1:5000";
 

@@ -4,5 +4,5 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
-  base: '/minor_project/',
+  base: process.env.VERCEL ? '/' : '/minor_project/',
 })
