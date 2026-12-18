@@ -37,17 +37,31 @@ function Dashboard({
   isGuest?: boolean;
 }) {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [seeding, setSeeding] = useState(false);
   const [demoNotice, setDemoNotice] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     fetchDashboard()
-      .then(setDashboard)
-      .catch(() => {
-        // Keep graceful fallback if backend is offline
+      .then((data) => {
+        if (!active) return;
+        setDashboard(data);
+        setLoadError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Could not load live dashboard data."
+        );
       });
-  }, []);
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.email, isGuest]);
 
   const handleLoadDemoData = async () => {
     setSeeding(true);
@@ -74,13 +88,16 @@ function Dashboard({
     (isGuest ? "Guest User" : "Student");
 
   const userInitials = getInitials(displayName);
+  const loadingStats = dashboard === null && !loadError;
   const stats = dashboard?.stats ?? {
-    communities: 2,
-    totalCommunities: 4,
-    messages: 7,
-    sharedFiles: 8,
-    announcements: 2,
+    communities: 0,
+    totalCommunities: 0,
+    messages: 0,
+    sharedFiles: 0,
+    announcements: 0,
   };
+  const formatStat = (value: number) =>
+    loadingStats ? "--" : value.toString().padStart(2, "0");
 
   return (
     <div className="dashboard-layout">
@@ -183,33 +200,55 @@ function Dashboard({
           </div>
         )}
 
+        {loadError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: "18px",
+              padding: "12px 16px",
+              borderRadius: "12px",
+              background: "#fef2f2",
+              border: "1px solid #fecaca",
+              color: "#b91c1c",
+              fontSize: "13px",
+              fontWeight: 600,
+            }}
+          >
+            {loadError}
+          </div>
+        )}
+
         {/* Statistics */}
         <section className="dashboard-stats">
           <div className="dashboard-card">
             <div className="stat-icon purple">👥</div>
             <h3>Communities</h3>
-            <h2>{stats.communities.toString().padStart(2, "0")}</h2>
-            <p>Your joined communities</p>
+            <h2>{formatStat(stats.communities)}</h2>
+            <p>
+              {dashboard
+                ? `Joined out of ${stats.totalCommunities} total`
+                : "Your joined communities"}
+            </p>
           </div>
 
           <div className="dashboard-card">
             <div className="stat-icon blue">💬</div>
             <h3>Messages</h3>
-            <h2>{stats.messages.toString().padStart(2, "0")}</h2>
-            <p>Active conversation messages</p>
+            <h2>{formatStat(stats.messages)}</h2>
+            <p>Messages in your conversations</p>
           </div>
 
           <div className="dashboard-card">
             <div className="stat-icon orange">📁</div>
             <h3>Shared Files</h3>
-            <h2>{stats.sharedFiles.toString().padStart(2, "0")}</h2>
-            <p>Resources across communities</p>
+            <h2>{formatStat(stats.sharedFiles)}</h2>
+            <p>Shared files &amp; study notes</p>
           </div>
 
           <div className="dashboard-card">
             <div className="stat-icon green">📢</div>
             <h3>Announcements</h3>
-            <h2>{stats.announcements.toString().padStart(2, "0")}</h2>
+            <h2>{formatStat(stats.announcements)}</h2>
             <p>Latest campus updates</p>
           </div>
         </section>

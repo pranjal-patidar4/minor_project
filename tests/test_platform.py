@@ -326,3 +326,70 @@ def test_private_group_creation_and_add_members(client) -> None:
     assert added.status_code == 200
     assert added.json()["status"] == "3 members"
     assert any(c["id"] == grp_id for c in client.get("/chats", headers=h3).json())
+
+
+def test_dashboard_matches_communities_chats_files_and_announcements(client, fake_db) -> None:
+    headers = _auth_headers(client)
+    other = client.post(
+        "/auth/register",
+        json={
+            "username": "other_user",
+            "email": "other@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Other User",
+        },
+    )
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+
+    # 2 default-joined (empty memberEmails), 1 user-joined, 1 joined only by other user
+    fake_db["communities"].docs.extend(
+        [
+            {"id": 1, "name": "C1", "category": "Tech", "short": "C1", "description": "d1", "members": 5, "color": "c", "initials": "C1", "status": "Joined", "moderator": "M", "memberEmails": [], "discussions": [], "resources": [{"name": "R1"}], "people": []},
+            {"id": 2, "name": "C2", "category": "Tech", "short": "C2", "description": "d2", "members": 5, "color": "c", "initials": "C2", "status": "Joined", "moderator": "M", "memberEmails": [], "discussions": [], "resources": [], "people": []},
+            {"id": 3, "name": "C3", "category": "Tech", "short": "C3", "description": "d3", "members": 5, "color": "c", "initials": "C3", "status": "Joined", "moderator": "M", "memberEmails": ["tester@campus.edu"], "discussions": [], "resources": [], "people": []},
+            {"id": 4, "name": "C4", "category": "Tech", "short": "C4", "description": "d4", "members": 5, "color": "c", "initials": "C4", "status": "Joined", "moderator": "M", "memberEmails": ["other@campus.edu"], "discussions": [], "resources": [], "people": []},
+        ]
+    )
+
+    # Private chat between other_user and third user should not count for tester
+    private_conv = client.post(
+        "/chats",
+        headers=other_headers,
+        json={"name": "Private", "type": "groups", "participantEmails": ["other@campus.edu"]},
+    )
+    client.post(f"/chats/{private_conv.json()['id']}/messages", headers=other_headers, json={"text": "Secret"})
+
+    # Visible chat for tester
+    tester_conv = client.post(
+        "/chats",
+        headers=headers,
+        json={"name": "Tester Group", "type": "groups", "participantEmails": ["tester@campus.edu"]},
+    )
+    client.post(f"/chats/{tester_conv.json()['id']}/messages", headers=headers, json={"text": "Hello 1"})
+    client.post(f"/chats/{tester_conv.json()['id']}/messages", headers=headers, json={"text": "Hello 2"})
+
+    # Files & announcements
+    client.post(
+        "/files",
+        headers=headers,
+        json={"title": "Notes 1", "subject": "CS", "fileType": "PDF", "size": "1 MB", "description": "d"},
+    )
+    client.post("/announcements", headers=headers, json={"title": "First", "tag": "Notice"})
+    client.post("/announcements", headers=headers, json={"title": "Second", "tag": "Notice"})
+
+    dash = client.get("/dashboard", headers=headers).json()
+    comms = client.get("/communities", headers=headers).json()
+    chats = client.get("/chats", headers=headers).json()
+    files = client.get("/files").json()
+    anns = client.get("/announcements").json()
+
+    expected_joined = sum(1 for c in comms if c["status"] == "Joined")
+    expected_messages = sum(len(c["messages"]) for c in chats)
+
+    assert expected_joined == 3
+    assert dash["stats"]["communities"] == expected_joined
+    assert dash["stats"]["totalCommunities"] == len(comms)
+    assert dash["stats"]["messages"] == expected_messages == 2
+    assert dash["stats"]["sharedFiles"] == len(files) == 1
+    assert dash["stats"]["announcements"] == len(anns["announcements"]) == 2
+    assert [a["title"] for a in dash["announcements"]] == [a["title"] for a in anns["announcements"]]

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
-import { API_BASE_URL, updateCurrentUser, type AuthUser } from "../lib/api";
+import { API_BASE_URL, type AuthUser } from "../lib/api";
+import type { ThemeMode } from "../lib/theme";
 import "./Dashboard.css";
 import "./WorkspacePages.css";
 
@@ -13,7 +13,8 @@ type SettingsProps = {
   onProfile: () => void;
   currentUser?: AuthUser | null;
   isGuest?: boolean;
-  onUserUpdated?: (user: AuthUser) => void;
+  theme: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
 };
 
 function Settings({
@@ -25,50 +26,10 @@ function Settings({
   onProfile,
   currentUser,
   isGuest = false,
-  onUserUpdated,
+  theme,
+  onThemeChange,
 }: SettingsProps) {
-  const [fullName, setFullName] = useState(currentUser?.full_name || "");
-  const [college, setCollege] = useState(currentUser?.college || "Acropolis Institute");
-  const [department, setDepartment] = useState(currentUser?.department || "Computer Science");
-  const [year, setYear] = useState(currentUser?.year || "3rd Year");
-  const [bio, setBio] = useState(currentUser?.bio || "");
-  const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
-
-  const handleSave = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (isGuest || !currentUser) {
-      setStatus({
-        type: "error",
-        text: "You are in Guest mode. Please login to save profile settings to MongoDB.",
-      });
-      return;
-    }
-
-    setSaving(true);
-    setStatus(null);
-    try {
-      const updated = await updateCurrentUser({
-        full_name: fullName,
-        college,
-        department,
-        year,
-        bio,
-      });
-      onUserUpdated?.(updated);
-      setStatus({
-        type: "success",
-        text: "Profile settings saved to MongoDB!",
-      });
-    } catch (err) {
-      setStatus({
-        type: "error",
-        text: err instanceof Error ? err.message : "Could not save settings.",
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
+  const isDark = theme === "dark";
 
   return (
     <div className="dashboard-layout">
@@ -86,88 +47,77 @@ function Settings({
         <header className="dashboard-header">
           <div>
             <h2>Settings</h2>
-            <p>Manage your Student Community profile and workspace connection</p>
+            <p>Customize your theme appearance and manage your account connection</p>
           </div>
           <span className="wp-badge">
             {isGuest ? "Guest Session" : `@${currentUser?.username || "student"}`}
           </span>
         </header>
 
-        {status && (
-          <div className={`wp-notice ${status.type}`}>{status.text}</div>
-        )}
-
         <div className="wp-two-col">
-          <form className="wp-form-card" onSubmit={handleSave}>
-            <h3 style={{ marginTop: 0, color: "#28134b" }}>Profile Details</h3>
-            <div className="wp-form-grid">
+          <section className="wp-card">
+            <div className="wp-theme-header">
               <div>
-                <label className="wp-label" htmlFor="set-name">Full Name</label>
-                <input
-                  id="set-name"
-                  className="wp-input"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Enter your full name"
-                />
+                <h3>Appearance &amp; Theme</h3>
+                <p>
+                  Switch between Light and Dark theme across the entire Student Community
+                  platform. Your choice is saved automatically.
+                </p>
               </div>
-              <div>
-                <label className="wp-label" htmlFor="set-college">College / Institute</label>
-                <input
-                  id="set-college"
-                  className="wp-input"
-                  value={college}
-                  onChange={(e) => setCollege(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="set-dept">Department</label>
-                <input
-                  id="set-dept"
-                  className="wp-input"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="set-year">Academic Year</label>
-                <select
-                  id="set-year"
-                  className="wp-select"
-                  value={year}
-                  onChange={(e) => setYear(e.target.value)}
-                >
-                  <option>1st Year</option>
-                  <option>2nd Year</option>
-                  <option>3rd Year</option>
-                  <option>4th Year</option>
-                </select>
-              </div>
+              <span className="wp-badge">
+                {isDark ? "🌙 Dark Active" : "☀️ Light Active"}
+              </span>
             </div>
 
-            <div style={{ marginBottom: "14px" }}>
-              <label className="wp-label" htmlFor="set-bio">Short Bio</label>
-              <textarea
-                id="set-bio"
-                className="wp-textarea"
-                rows={3}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder="Tell classmates about your interests and skills..."
-              />
+            <div className="wp-theme-options" role="radiogroup" aria-label="Theme selection">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isDark}
+                className={`wp-theme-option ${!isDark ? "active" : ""}`}
+                onClick={() => onThemeChange("light")}
+              >
+                <span className="wp-theme-icon" aria-hidden="true">☀️</span>
+                <div>
+                  <strong>Light Theme</strong>
+                  <small>Bright lavender workspace for daytime reading</small>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isDark}
+                className={`wp-theme-option ${isDark ? "active" : ""}`}
+                onClick={() => onThemeChange("dark")}
+              >
+                <span className="wp-theme-icon" aria-hidden="true">🌙</span>
+                <div>
+                  <strong>Dark Theme</strong>
+                  <small>Low-glare deep slate surface for comfortable night study</small>
+                </div>
+              </button>
             </div>
 
-            <button type="submit" className="wp-primary-btn" disabled={saving}>
-              {saving ? "Saving..." : "Save Profile Settings"}
-            </button>
-          </form>
+            <div className="wp-theme-footer">
+              <div>
+                <strong className="wp-meta-value">Student Profile</strong>
+                <p style={{ margin: "4px 0 0" }}>
+                  Create or browse student profiles directly from the Student Profile directory.
+                </p>
+              </div>
+              <button type="button" className="wp-secondary-btn" onClick={onProfile}>
+                Open Student Profile →
+              </button>
+            </div>
+          </section>
 
           <section className="wp-card">
-            <h3>Account & Connection Info</h3>
+            <h3>Account &amp; Connection Info</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
               <div className="wp-meta-row">
                 <span>Account Email</span>
-                <strong style={{ color: "#28134b" }}>
+                <strong className="wp-meta-value">
                   {currentUser?.email || "Guest mode"}
                 </strong>
               </div>
@@ -179,11 +129,11 @@ function Settings({
               </div>
               <div className="wp-meta-row">
                 <span>Backend API</span>
-                <strong style={{ color: "#28134b" }}>{API_BASE_URL}</strong>
+                <strong className="wp-meta-value">{API_BASE_URL}</strong>
               </div>
               <div className="wp-meta-row">
                 <span>Database</span>
-                <strong style={{ color: "#047857" }}>MongoDB Atlas (commu_platform)</strong>
+                <strong className="wp-meta-success">MongoDB Atlas (commu_platform)</strong>
               </div>
             </div>
 

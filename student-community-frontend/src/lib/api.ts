@@ -382,7 +382,9 @@ export async function fetchCurrentUser(): Promise<AuthUser> {
 }
 
 export async function fetchDashboard(): Promise<DashboardData> {
-  return apiFetch<DashboardData>("/dashboard");
+  return withTransientRetry(() => apiFetch<DashboardData>("/dashboard"), {
+    maxRetries: 2,
+  });
 }
 
 export async function fetchCampus(): Promise<CampusData> {

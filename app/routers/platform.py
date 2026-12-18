@@ -29,12 +29,27 @@ def _initials(name: str) -> str:
     return ("".join(parts[:2]) or "ST")
 
 
+def _is_community_joined(doc: dict[str, Any], user_email: str | None) -> bool:
+    member_emails = doc.get("memberEmails") or []
+    if user_email:
+        if user_email in member_emails:
+            return True
+        return not member_emails and doc.get("status") == "Joined"
+    return doc.get("status") == "Joined"
+
+
+def _is_conversation_visible(doc: dict[str, Any], user_email: str | None) -> bool:
+    participants = doc.get("participants") or []
+    if not participants:
+        return True
+    return bool(user_email and user_email in participants)
+
+
 def _serialize_community(doc: dict[str, Any], user_email: str | None) -> dict[str, Any]:
     item = dict(doc)
     item.pop("_id", None)
-    member_emails = item.get("memberEmails") or []
     if user_email:
-        item["status"] = "Joined" if user_email in member_emails else item.get("status", "Public")
+        item["status"] = "Joined" if _is_community_joined(item, user_email) else "Public"
     return item
 
 
@@ -43,30 +58,30 @@ async def get_dashboard(
     current_user: UserResponse | None = Depends(get_optional_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
-    communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
-    conversations = await db["conversations"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
-    announcements = await db["announcements"].find({}, {"_id": 0}).sort("id", 1).to_list(20)
-    events = await db["events"].find({}, {"_id": 0}).sort("id", 1).to_list(20)
+    communities, conversations, announcements, events, files_count = await asyncio.gather(
+        db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100),
+        db["conversations"].find({}, {"_id": 0}).sort("id", 1).to_list(100),
+        db["announcements"].find({}, {"_id": 0}).sort("id", -1).to_list(100),
+        db["events"].find({}, {"_id": 0}).sort("id", 1).to_list(100),
+        db["files"].count_documents({}),
+    )
 
     user_email = current_user.email if current_user else None
     joined_count = sum(
-        1
-        for community in communities
-        if (
-            (user_email and user_email in (community.get("memberEmails") or []))
-            or (not user_email and community.get("status") == "Joined")
-        )
+        1 for community in communities if _is_community_joined(community, user_email)
     )
-    total_messages = sum(len(chat.get("messages") or []) for chat in conversations)
-    files_count = await db["files"].count_documents({})
-    total_resources = files_count + sum(len(community.get("resources") or []) for community in communities)
+    total_messages = sum(
+        len(chat.get("messages") or [])
+        for chat in conversations
+        if _is_conversation_visible(chat, user_email)
+    )
 
     return {
         "stats": {
             "communities": joined_count,
             "totalCommunities": len(communities),
             "messages": total_messages,
-            "sharedFiles": total_resources,
+            "sharedFiles": files_count,
             "announcements": len(announcements),
         },
         "events": events,
@@ -121,9 +136,7 @@ async def toggle_join_community(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Community not found.")
 
     member_emails = list(community.get("memberEmails") or [])
-    is_member = current_user.email in member_emails or (
-        not member_emails and community.get("status") == "Joined"
-    )
+    is_member = _is_community_joined(community, current_user.email)
 
     if is_member:
         member_emails = [email for email in member_emails if email != current_user.email]
@@ -452,10 +465,8 @@ async def list_conversations(
     user_email = current_user.email if current_user else None
     results = []
     for doc in docs:
-        participants = doc.get("participants") or []
-        if participants:
-            if not user_email or user_email not in participants:
-                continue
+        if not _is_conversation_visible(doc, user_email):
+            continue
         results.append(_serialize_chat(doc, current_user))
     return results
 

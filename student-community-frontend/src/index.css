@@ -28,3 +28,291 @@ button,
 input {
   font: inherit;
 }
+
+/* =================================
+   GLOBAL DARK THEME
+================================= */
+
+:root[data-theme="dark"] {
+  --dm-bg: #0f0c1a;
+  --dm-surface: #181328;
+  --dm-surface-alt: #211a36;
+  --dm-surface-hover: #2a2144;
+  --dm-border: #32284e;
+  --dm-text: #f3effc;
+  --dm-text-soft: #c3b8db;
+  --dm-text-muted: #9a8eb5;
+  --dm-accent: #a78bfa;
+  --dm-accent-bg: rgba(139, 92, 246, 0.18);
+  color: var(--dm-text);
+  background-color: var(--dm-bg);
+}
+
+:root[data-theme="dark"] body {
+  background-color: var(--dm-bg);
+  color: var(--dm-text);
+}
+
+/* Page & workspace canvases */
+:root[data-theme="dark"] .dashboard-layout,
+:root[data-theme="dark"] .campus-layout,
+:root[data-theme="dark"] .communities-main,
+:root[data-theme="dark"] .chat-page,
+:root[data-theme="dark"] .student-profile-page,
+:root[data-theme="dark"] .student-detail-page,
+:root[data-theme="dark"] .ai-app,
+:root[data-theme="dark"] .login-page,
+:root[data-theme="dark"] .login-right {
+  background: var(--dm-bg);
+  color: var(--dm-text);
+}
+
+/* Sidebar */
+:root[data-theme="dark"] .sidebar {
+  background: #130b24;
+  border-right: 1px solid var(--dm-border);
+}
+
+:root[data-theme="dark"] .sidebar-logout {
+  background: #0d0719;
+  border-top-color: var(--dm-border);
+}
+
+/* Primary elevated surfaces */
+:root[data-theme="dark"] .dashboard-card,
+:root[data-theme="dark"] .dashboard-panel,
+:root[data-theme="dark"] .dashboard-user,
+:root[data-theme="dark"] .notification-btn,
+:root[data-theme="dark"] .dashboard-search,
+:root[data-theme="dark"] .wp-card,
+:root[data-theme="dark"] .wp-form-card,
+:root[data-theme="dark"] .wp-search,
+:root[data-theme="dark"] .wp-chip,
+:root[data-theme="dark"] .wp-secondary-btn,
+:root[data-theme="dark"] .campus-location,
+:root[data-theme="dark"] .campus-search-box,
+:root[data-theme="dark"] .campus-filter,
+:root[data-theme="dark"] .university-card,
+:root[data-theme="dark"] .campus-no-results,
+:root[data-theme="dark"] .campus-selected-detail,
+:root[data-theme="dark"] .campus-community-card,
+:root[data-theme="dark"] .campus-student-card,
+:root[data-theme="dark"] .communities-search,
+:root[data-theme="dark"] .communities-category-row button,
+:root[data-theme="dark"] .community-discover-card,
+:root[data-theme="dark"] .communities-empty,
+:root[data-theme="dark"] .community-main-panel,
+:root[data-theme="dark"] .community-side-card,
+:root[data-theme="dark"] .community-guidelines,
+:root[data-theme="dark"] .moderator-card,
+:root[data-theme="dark"] .chat-workspace,
+:root[data-theme="dark"] .chat-list-panel,
+:root[data-theme="dark"] .chat-conversation-panel,
+:root[data-theme="dark"] .chat-active-header,
+:root[data-theme="dark"] .chat-input-area,
+:root[data-theme="dark"] .chat-mobile-header,
+:root[data-theme="dark"] .directory-search-section,
+:root[data-theme="dark"] .directory-count,
+:root[data-theme="dark"] .student-directory-card,
+:root[data-theme="dark"] .directory-empty,
+:root[data-theme="dark"] .student-detail-back,
+:root[data-theme="dark"] .student-detail-header,
+:root[data-theme="dark"] .student-detail-card,
+:root[data-theme="dark"] .student-detail-empty,
+:root[data-theme="dark"] .ai-topbar,
+:root[data-theme="dark"] .ai-tools-panel,
+:root[data-theme="dark"] .ai-chat-area,
+:root[data-theme="dark"] .ai-composer-area,
+:root[data-theme="dark"] .ai-composer,
+:root[data-theme="dark"] .ai-assistant-message,
+:root[data-theme="dark"] .ai-suggestion-grid button,
+:root[data-theme="dark"] .ai-mobile-tools-button,
+:root[data-theme="dark"] .login-input,
+:root[data-theme="dark"] .guest-login button {
+  background: var(--dm-surface);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+  box-shadow: none;
+}
+
+/* Secondary / inset surfaces */
+:root[data-theme="dark"] .quick-action,
+:root[data-theme="dark"] .activity-item,
+:root[data-theme="dark"] .activity-item > span,
+:root[data-theme="dark"] .wp-theme-option,
+:root[data-theme="dark"] .wp-input,
+:root[data-theme="dark"] .wp-textarea,
+:root[data-theme="dark"] .wp-select,
+:root[data-theme="dark"] .directory-search,
+:root[data-theme="dark"] .directory-filters select,
+:root[data-theme="dark"] .chat-search,
+:root[data-theme="dark"] .chat-messages,
+:root[data-theme="dark"] .chat-input-area input,
+:root[data-theme="dark"] .chat-tabs button,
+:root[data-theme="dark"] .chat-message-row.received .chat-message-bubble,
+:root[data-theme="dark"] .discussion-composer,
+:root[data-theme="dark"] .community-detail-banner,
+:root[data-theme="dark"] .community-view-button,
+:root[data-theme="dark"] .community-join-button.leave-button,
+:root[data-theme="dark"] .student-view-button,
+:root[data-theme="dark"] .university-card-footer button,
+:root[data-theme="dark"] .campus-student-card > button,
+:root[data-theme="dark"] .campus-selected-detail > button,
+:root[data-theme="dark"] .ai-chat-heading,
+:root[data-theme="dark"] .ai-difficulty select,
+:root[data-theme="dark"] .ai-notice,
+:root[data-theme="dark"] .ai-new-chat {
+  background: var(--dm-surface-alt);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+
+/* Hover / selected / active states */
+:root[data-theme="dark"] .quick-action:hover,
+:root[data-theme="dark"] .notification-btn:hover,
+:root[data-theme="dark"] .wp-theme-option:hover,
+:root[data-theme="dark"] .wp-secondary-btn:hover,
+:root[data-theme="dark"] .chat-contact:hover,
+:root[data-theme="dark"] .chat-contact.selected,
+:root[data-theme="dark"] .ai-tool-item:hover,
+:root[data-theme="dark"] .ai-tool-item.active,
+:root[data-theme="dark"] .ai-suggestion-grid button:hover,
+:root[data-theme="dark"] .student-detail-back:hover {
+  background: var(--dm-surface-hover);
+  border-color: #6d4aff;
+}
+
+:root[data-theme="dark"] .wp-theme-option.active {
+  background: rgba(139, 92, 246, 0.22);
+  border-color: var(--dm-accent);
+}
+
+:root[data-theme="dark"] .wp-chip.active,
+:root[data-theme="dark"] .chat-tabs button.active {
+  background: #7545d6;
+  border-color: #7545d6;
+  color: #ffffff;
+}
+
+/* Badges & icon pills */
+:root[data-theme="dark"] .wp-badge,
+:root[data-theme="dark"] .search-shortcut,
+:root[data-theme="dark"] .campus-location > span,
+:root[data-theme="dark"] .campus-result-count,
+:root[data-theme="dark"] .campus-view-label,
+:root[data-theme="dark"] .student-skills span,
+:root[data-theme="dark"] .student-card-badge,
+:root[data-theme="dark"] .student-card-skills span,
+:root[data-theme="dark"] .discussion-heading > span,
+:root[data-theme="dark"] .discussion-tag,
+:root[data-theme="dark"] .moderator-badge,
+:root[data-theme="dark"] .ai-tool-badge,
+:root[data-theme="dark"] .stat-icon.purple {
+  background: var(--dm-accent-bg);
+  border-color: rgba(167, 139, 250, 0.3);
+  color: #ddd6fe;
+}
+
+:root[data-theme="dark"] .stat-icon.blue {
+  background: rgba(59, 130, 246, 0.18);
+}
+
+:root[data-theme="dark"] .stat-icon.orange {
+  background: rgba(249, 115, 22, 0.18);
+}
+
+:root[data-theme="dark"] .stat-icon.green {
+  background: rgba(16, 185, 129, 0.18);
+}
+
+/* Typography & contrast */
+:root[data-theme="dark"] .dashboard-header h2,
+:root[data-theme="dark"] .dashboard-card h2,
+:root[data-theme="dark"] .dashboard-panel h3,
+:root[data-theme="dark"] .dashboard-user strong,
+:root[data-theme="dark"] .wp-card h3,
+:root[data-theme="dark"] .wp-meta-value,
+:root[data-theme="dark"] .wp-theme-option strong,
+:root[data-theme="dark"] .wp-table th,
+:root[data-theme="dark"] .wp-table td,
+:root[data-theme="dark"] .wp-label,
+:root[data-theme="dark"] .campus-main,
+:root[data-theme="dark"] .campus-location strong,
+:root[data-theme="dark"] .chat-header h1,
+:root[data-theme="dark"] .chat-list-heading h2,
+:root[data-theme="dark"] .student-profile-heading h1,
+:root[data-theme="dark"] .directory-count strong,
+:root[data-theme="dark"] .ai-topbar h1,
+:root[data-theme="dark"] .ai-tools-heading h2,
+:root[data-theme="dark"] .login-form-heading h2,
+:root[data-theme="dark"] .login-field label {
+  color: var(--dm-text);
+}
+
+:root[data-theme="dark"] .dashboard-header > div:first-child p,
+:root[data-theme="dark"] .dashboard-card h3,
+:root[data-theme="dark"] .dashboard-card > p,
+:root[data-theme="dark"] .dashboard-user small,
+:root[data-theme="dark"] .quick-action p,
+:root[data-theme="dark"] .wp-card p,
+:root[data-theme="dark"] .wp-meta-row,
+:root[data-theme="dark"] .wp-theme-option small,
+:root[data-theme="dark"] .campus-location small,
+:root[data-theme="dark"] .communities-header-label,
+:root[data-theme="dark"] .chat-header p,
+:root[data-theme="dark"] .chat-list-heading p,
+:root[data-theme="dark"] .student-profile-heading p,
+:root[data-theme="dark"] .directory-count small,
+:root[data-theme="dark"] .ai-topbar p,
+:root[data-theme="dark"] .ai-status,
+:root[data-theme="dark"] .login-form-heading p,
+:root[data-theme="dark"] .login-register,
+:root[data-theme="dark"] .remember-label,
+:root[data-theme="dark"] .guest-login span {
+  color: var(--dm-text-soft);
+}
+
+:root[data-theme="dark"] .wp-meta-success {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .wp-theme-footer,
+:root[data-theme="dark"] .wp-table th,
+:root[data-theme="dark"] .wp-table td,
+:root[data-theme="dark"] .guest-login,
+:root[data-theme="dark"] .chat-list-panel,
+:root[data-theme="dark"] .chat-active-header,
+:root[data-theme="dark"] .chat-input-area,
+:root[data-theme="dark"] .ai-topbar,
+:root[data-theme="dark"] .ai-tools-panel {
+  border-color: var(--dm-border);
+}
+
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] textarea,
+:root[data-theme="dark"] select {
+  color: var(--dm-text);
+}
+
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder {
+  color: var(--dm-text-muted);
+}
+
+:root[data-theme="dark"] .wp-notice.info {
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(167, 139, 250, 0.35);
+  color: #e9d5ff;
+}
+
+:root[data-theme="dark"] .wp-notice.success {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #a7f3d0;
+}
+
+:root[data-theme="dark"] .wp-notice.error {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}

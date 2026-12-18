@@ -20,6 +20,7 @@ import {
   type AuthUser,
   type Student,
 } from "./lib/api";
+import { getStoredTheme, setStoredTheme, type ThemeMode } from "./lib/theme";
 
 type Page =
   | "dashboard"
@@ -46,6 +47,12 @@ function App() {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [studentBackPage, setStudentBackPage] = useState<"profile" | "universities">("profile");
   const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(null);
+  const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
+
+  const handleThemeChange = (nextTheme: ThemeMode) => {
+    setTheme(nextTheme);
+    setStoredTheme(nextTheme);
+  };
 
   useEffect(() => {
     const token = getStoredToken();
@@ -274,7 +281,8 @@ function App() {
         onProfile={() => setCurrentPage("profile")}
         currentUser={currentUser}
         isGuest={isGuest}
-        onUserUpdated={setCurrentUser}
+        theme={theme}
+        onThemeChange={handleThemeChange}
       />
     );
   }
