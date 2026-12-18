@@ -52,6 +52,7 @@ function Announcements({
   const isAdmin = !isGuest && canManageTarget(currentUser, targetType, targetName);
   const [title, setTitle] = useState("");
   const [tag, setTag] = useState("Campus Update");
+  const [submittingAnn, setSubmittingAnn] = useState(false);
   const [eventTitle, setEventTitle] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [eventLocation, setEventLocation] = useState("");
@@ -75,26 +76,32 @@ function Announcements({
         if (active) setLoading(false);
       });
 
-    fetchCampus()
-      .then((campus) => {
-        if (!active) return;
-        const names = campus.universities.map((u) => u.name).filter(Boolean);
-        if (names.length > 0) {
-          setCollegeNames(names);
-          setTargetName((prev) => (prev ? prev : names[0]));
-        }
-      })
-      .catch(() => undefined);
+    Promise.all([
+      fetchCampus().catch(() => ({ universities: [], communities: [], students: [] })),
+      fetchCommunities().catch(() => []),
+    ]).then(([campus, comms]) => {
+      if (!active) return;
+      const colNames = campus.universities.map((u) => u.name).filter(Boolean);
+      const commNames = comms.map((c) => c.name).filter(Boolean);
+      if (colNames.length > 0) setCollegeNames(colNames);
+      if (commNames.length > 0) setCommunityNames(commNames);
 
-    fetchCommunities()
-      .then((comms) => {
-        if (!active) return;
-        const names = comms.map((c) => c.name).filter(Boolean);
-        if (names.length > 0) {
-          setCommunityNames(names);
+      if (currentUser && currentUser.role !== "admin") {
+        const managedCol = colNames.find((c) => canManageTarget(currentUser, "college", c));
+        const managedComm = commNames.find((c) => canManageTarget(currentUser, "community", c));
+        if (managedCol) {
+          setTargetType("college");
+          setTargetName(managedCol);
+        } else if (managedComm) {
+          setTargetType("community");
+          setTargetName(managedComm);
+        } else if (colNames[0]) {
+          setTargetName((prev) => (prev ? prev : colNames[0]));
         }
-      })
-      .catch(() => undefined);
+      } else if (colNames.length > 0) {
+        setTargetName((prev) => (prev ? prev : colNames[0]));
+      }
+    });
 
     if (!isGuest && currentUser) {
       fetchUploadRequests("announcement")
@@ -116,7 +123,9 @@ function Announcements({
   const handleTargetTypeChange = (nextType: "college" | "community") => {
     setTargetType(nextType);
     const list = nextType === "college" ? collegeNames : communityNames;
-    setTargetName(list[0] || "");
+    const preferred =
+      list.find((n) => canManageTarget(currentUser, nextType, n)) || list[0] || "";
+    setTargetName(preferred);
   };
 
   const handleAnnouncementSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -126,27 +135,36 @@ function Announcements({
       return;
     }
 
+    const trimmed = title.trim();
+    if (trimmed.length < 3) {
+      setNotice({ type: "error", text: "Announcement message must be at least 3 characters." });
+      return;
+    }
+
+    setSubmittingAnn(true);
     setNotice(null);
     try {
       if (isAdmin) {
         const created = await createAnnouncement({
-          title: title.trim(),
+          title: trimmed,
           tag: tag.trim() || "Campus Update",
           sourceType: targetType,
           sourceName: targetName.trim(),
         });
         setAnnouncements((prev) => [created, ...prev]);
+        window.dispatchEvent(new Event("notifications-updated"));
         setNotice({ type: "success", text: `Announcement published under ${targetName}!` });
       } else {
         const createdReq = await submitUploadRequest({
           requestType: "announcement",
           targetType,
           targetName: targetName.trim(),
-          title: title.trim(),
+          title: trimmed,
           tag: tag.trim() || "Campus Update",
         });
         setMyRequests((prev) => [createdReq, ...prev]);
         window.dispatchEvent(new Event("requests-updated"));
+        window.dispatchEvent(new Event("notifications-updated"));
         setNotice({
           type: "info",
           text: `Announcement request sent to ${targetName} (${targetType} admin). It will appear once approved.`,
@@ -158,6 +176,8 @@ function Announcements({
         type: "error",
         text: err instanceof Error ? err.message : "Failed to submit announcement.",
       });
+    } finally {
+      setSubmittingAnn(false);
     }
   };
 
@@ -292,15 +312,16 @@ function Announcements({
                         </div>
                         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                           <span>{item.time}</span>
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              className="wp-secondary-btn"
-                              onClick={() => handleDeleteAnnouncement(item.id)}
-                            >
-                              Delete
-                            </button>
-                          )}
+                          {!isGuest &&
+                            canManageTarget(currentUser, item.sourceType, item.sourceName) && (
+                              <button
+                                type="button"
+                                className="wp-secondary-btn"
+                                onClick={() => handleDeleteAnnouncement(item.id)}
+                              >
+                                Delete
+                              </button>
+                            )}
                         </div>
                       </div>
                       <strong style={{ color: "var(--sc-text)", fontSize: "15px" }}>
@@ -355,12 +376,14 @@ function Announcements({
                     </select>
                   </div>
                   <div>
-                    <label className="wp-label" htmlFor="ann-title">Message</label>
+                    <label className="wp-label" htmlFor="ann-title">Message ({title.length}/1000)</label>
                     <input
                       id="ann-title"
                       className="wp-input"
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
+                      minLength={3}
+                      maxLength={1000}
                       placeholder="Write campus announcement..."
                       required
                     />
@@ -372,13 +395,23 @@ function Announcements({
                       className="wp-input"
                       value={tag}
                       onChange={(e) => setTag(e.target.value)}
+                      maxLength={40}
                       placeholder="e.g. Hackathon, Exam"
                       required
                     />
                   </div>
                 </div>
-                <button type="submit" className="wp-primary-btn">
-                  {isAdmin ? "Publish Announcement" : "Send Request to Admin"}
+                {notice && (
+                  <div className={`wp-notice ${notice.type}`} style={{ marginBottom: "12px" }}>
+                    {notice.text}
+                  </div>
+                )}
+                <button type="submit" className="wp-primary-btn" disabled={submittingAnn}>
+                  {submittingAnn
+                    ? "Submitting..."
+                    : isAdmin
+                      ? "Publish Announcement"
+                      : "Send Request to Admin"}
                 </button>
               </form>
             )}
@@ -407,15 +440,16 @@ function Announcements({
                         <strong style={{ color: "var(--sc-text)" }}>
                           📅 {event.title}
                         </strong>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            className="wp-secondary-btn"
-                            onClick={() => handleDeleteEvent(event.id)}
-                          >
-                            Delete
-                          </button>
-                        )}
+                        {!isGuest &&
+                          canManageTarget(currentUser, event.sourceType, event.sourceName) && (
+                            <button
+                              type="button"
+                              className="wp-secondary-btn"
+                              onClick={() => handleDeleteEvent(event.id)}
+                            >
+                              Delete
+                            </button>
+                          )}
                       </div>
                       <span style={{ fontSize: "13px", color: "var(--sc-text-soft)" }}>
                         {event.date} · {event.location}

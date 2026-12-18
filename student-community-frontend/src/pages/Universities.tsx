@@ -225,17 +225,24 @@ function Universities({
       return;
     }
 
+    const trimmed = annTitle.trim();
+    if (trimmed.length < 3) {
+      setNotice({ type: "error", text: "Announcement message must be at least 3 characters." });
+      return;
+    }
+
     setSubmitting(true);
     setNotice(null);
     try {
       if (isAdmin) {
         const created = await createAnnouncement({
-          title: annTitle.trim(),
+          title: trimmed,
           tag: annTag.trim() || "College Notice",
           sourceType: "college",
           sourceName: selectedUniversity.name,
         });
         setCollegeAnnouncements((prev) => [created, ...prev]);
+        window.dispatchEvent(new Event("notifications-updated"));
         setNotice({
           type: "success",
           text: `Announcement published for ${selectedUniversity.name}!`,
@@ -245,10 +252,11 @@ function Universities({
           requestType: "announcement",
           targetType: "college",
           targetName: selectedUniversity.name,
-          title: annTitle.trim(),
+          title: trimmed,
           tag: annTag.trim() || "College Notice",
         });
         window.dispatchEvent(new Event("requests-updated"));
+        window.dispatchEvent(new Event("notifications-updated"));
         setNotice({
           type: "info",
           text: `Announcement request sent to ${selectedUniversity.name} admins! Check Notifications for status.`,
@@ -572,12 +580,14 @@ function Universities({
             </h3>
             <div className="wp-form-grid">
               <div>
-                <label className="wp-label" htmlFor="col-ann-title">Announcement Message</label>
+                <label className="wp-label" htmlFor="col-ann-title">Announcement Message ({annTitle.length}/1000)</label>
                 <input
                   id="col-ann-title"
                   className="wp-input"
                   value={annTitle}
                   onChange={(e) => setAnnTitle(e.target.value)}
+                  minLength={3}
+                  maxLength={1000}
                   placeholder={`Official notice for ${selectedUniversity.short}...`}
                   required
                 />
@@ -589,6 +599,7 @@ function Universities({
                   className="wp-input"
                   value={annTag}
                   onChange={(e) => setAnnTag(e.target.value)}
+                  maxLength={40}
                   placeholder="e.g. Exam, Event, Notice"
                   required
                 />

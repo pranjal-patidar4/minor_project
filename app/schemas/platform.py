@@ -57,7 +57,7 @@ class CreateFileRequest(BaseModel):
 
 
 class CreateAnnouncementRequest(BaseModel):
-    title: str = Field(..., min_length=3, max_length=200)
+    title: str = Field(..., min_length=3, max_length=1000)
     tag: str = Field(default="Campus Update", min_length=1, max_length=40)
     sourceType: Literal["college", "community"] = "college"
     sourceName: str = Field(default="", max_length=120)
@@ -75,7 +75,7 @@ class CreateUploadRequest(BaseModel):
     requestType: Literal["file", "announcement", "join"]
     targetType: Literal["college", "community"]
     targetName: str = Field(..., min_length=2, max_length=120)
-    title: str = Field(..., min_length=2, max_length=200)
+    title: str = Field(..., min_length=2, max_length=1000)
     subject: str = Field(default="", max_length=80)
     fileType: str = Field(default="PDF", max_length=16)
     size: str = Field(default="1.0 MB", max_length=24)

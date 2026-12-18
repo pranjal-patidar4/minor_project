@@ -4,6 +4,7 @@ import {
   canManageTarget,
   cleanupFakeContent,
   createAnnouncement,
+  deleteAnnouncement,
   fetchAdminOverview,
   isAnyAdmin,
   resolveApiUrl,
@@ -48,6 +49,9 @@ function AdminPanel({
   const [noticeTag, setNoticeTag] = useState("College Notice");
   const [sourceType, setSourceType] = useState<"college" | "community">("college");
   const [sourceName, setSourceName] = useState("Acropolis Institute");
+  const [targetPickedManually, setTargetPickedManually] = useState(false);
+  const [publishingNotice, setPublishingNotice] = useState(false);
+  const [noticeFeedback, setNoticeFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
 
@@ -69,9 +73,22 @@ function AdminPanel({
     fetchAdminOverview()
       .then((data) => {
         setOverview(data);
-        const firstCollege = data.universities?.[0]?.name;
-        if (firstCollege) {
-          setSourceName((prev) => prev || firstCollege);
+        const colNames = (data.universities ?? []).map((u) => u.name).filter(Boolean);
+        const commNames = (data.communities ?? []).map((c) => c.name).filter(Boolean);
+        if (currentUser && currentUser.role !== "admin") {
+          const managedCol = colNames.find((c) => canManageTarget(currentUser, "college", c));
+          const managedComm = commNames.find((c) => canManageTarget(currentUser, "community", c));
+          if (managedCol) {
+            setSourceType("college");
+            setSourceName(managedCol);
+          } else if (managedComm) {
+            setSourceType("community");
+            setSourceName(managedComm);
+          } else if (colNames[0]) {
+            setSourceName((prev) => prev || colNames[0]);
+          }
+        } else if (colNames[0]) {
+          setSourceName((prev) => prev || colNames[0]);
         }
         if (data.users.length > 0) {
           setSelectedUserId((prevId) => {
@@ -248,24 +265,53 @@ function AdminPanel({
     }
   };
 
+  const collegeOptions = (overview?.universities ?? []).map((u) => u.name);
+  const communityOptions = (overview?.communities ?? []).map((c) => c.name);
+
+  let effectiveSourceType = sourceType;
+  let effectiveSourceName = sourceName;
+  if (!targetPickedManually && currentUser && currentUser.role !== "admin") {
+    const managedCol =
+      collegeOptions.find((c) => canManageTarget(currentUser, "college", c)) ||
+      currentUser.adminColleges?.[0];
+    const managedComm =
+      communityOptions.find((c) => canManageTarget(currentUser, "community", c)) ||
+      currentUser.adminCommunities?.[0];
+    if (managedCol) {
+      effectiveSourceType = "college";
+      effectiveSourceName = managedCol;
+    } else if (managedComm) {
+      effectiveSourceType = "community";
+      effectiveSourceName = managedComm;
+    }
+  }
+
   const canPublishSelectedTarget =
-    !isGuest && canManageTarget(currentUser, sourceType, sourceName);
+    !isGuest && canManageTarget(currentUser, effectiveSourceType, effectiveSourceName);
 
   const handleBroadcast = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!canPublishSelectedTarget) {
-      setFeedback({
-        type: "error",
-        text: `You must be an admin of ${sourceName} (or Super Admin) to publish directly.`,
-      });
+    setNoticeFeedback(null);
+    const trimmedTitle = noticeText.trim();
+    if (trimmedTitle.length < 3) {
+      const msg = "Please enter at least 3 characters for the announcement.";
+      setNoticeFeedback({ type: "error", text: msg });
+      setFeedback({ type: "error", text: msg });
       return;
     }
+    if (!canPublishSelectedTarget) {
+      const msg = `You must be an admin of ${effectiveSourceName} (or Super Admin) to publish directly.`;
+      setNoticeFeedback({ type: "error", text: msg });
+      setFeedback({ type: "error", text: msg });
+      return;
+    }
+    setPublishingNotice(true);
     try {
       const created = await createAnnouncement({
-        title: noticeText.trim(),
+        title: trimmedTitle,
         tag: noticeTag.trim() || "College Notice",
-        sourceType,
-        sourceName: sourceName.trim(),
+        sourceType: effectiveSourceType,
+        sourceName: effectiveSourceName.trim(),
       });
       setOverview((prev) =>
         prev
@@ -277,18 +323,44 @@ function AdminPanel({
           : prev
       );
       setNoticeText("");
-      setFeedback({ type: "success", text: `Official notice published under ${sourceName}!` });
+      window.dispatchEvent(new Event("notifications-updated"));
+      const okMsg = `Official notice published under ${effectiveSourceName}!`;
+      setNoticeFeedback({ type: "success", text: okMsg });
+      setFeedback({ type: "success", text: okMsg });
     } catch (err) {
-      setFeedback({
+      const errMsg = err instanceof Error ? err.message : "Could not broadcast notice.";
+      setNoticeFeedback({ type: "error", text: errMsg });
+      setFeedback({ type: "error", text: errMsg });
+    } finally {
+      setPublishingNotice(false);
+    }
+  };
+
+  const handleDeleteNotice = async (announcementId: number) => {
+    try {
+      await deleteAnnouncement(announcementId);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              counts: {
+                ...prev.counts,
+                announcements: Math.max(0, prev.counts.announcements - 1),
+              },
+              announcements: prev.announcements.filter((a) => a.id !== announcementId),
+            }
+          : prev
+      );
+      setNoticeFeedback({ type: "success", text: "Announcement removed." });
+    } catch (err) {
+      setNoticeFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "Could not broadcast notice.",
+        text: err instanceof Error ? err.message : "Could not delete announcement.",
       });
     }
   };
 
-  const collegeOptions = (overview?.universities ?? []).map((u) => u.name);
-  const communityOptions = (overview?.communities ?? []).map((c) => c.name);
-  const targetOptions = sourceType === "college" ? collegeOptions : communityOptions;
+  const targetOptions = effectiveSourceType === "college" ? collegeOptions : communityOptions;
 
   const pendingRequests = (overview?.requests ?? []).filter((r) => r.status === "pending");
 
@@ -669,12 +741,17 @@ function AdminPanel({
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <select
                   className="wp-select"
-                  value={sourceType}
+                  value={effectiveSourceType}
                   onChange={(e) => {
                     const nextType = e.target.value as "college" | "community";
+                    setTargetPickedManually(true);
                     setSourceType(nextType);
                     const nextList = nextType === "college" ? collegeOptions : communityOptions;
-                    setSourceName(nextList[0] || "");
+                    const preferred =
+                      nextList.find((n) => canManageTarget(currentUser, nextType, n)) ||
+                      nextList[0] ||
+                      "";
+                    setSourceName(preferred);
                   }}
                 >
                   <option value="college">College</option>
@@ -683,8 +760,11 @@ function AdminPanel({
                 {targetOptions.length > 0 ? (
                   <select
                     className="wp-select"
-                    value={sourceName}
-                    onChange={(e) => setSourceName(e.target.value)}
+                    value={effectiveSourceName}
+                    onChange={(e) => {
+                      setTargetPickedManually(true);
+                      setSourceName(e.target.value);
+                    }}
                   >
                     {targetOptions.map((name) => (
                       <option key={name} value={name}>
@@ -695,8 +775,11 @@ function AdminPanel({
                 ) : (
                   <input
                     className="wp-input"
-                    value={sourceName}
-                    onChange={(e) => setSourceName(e.target.value)}
+                    value={effectiveSourceName}
+                    onChange={(e) => {
+                      setTargetPickedManually(true);
+                      setSourceName(e.target.value);
+                    }}
                     placeholder="College or Community name"
                   />
                 )}
@@ -704,6 +787,7 @@ function AdminPanel({
                   className="wp-input"
                   value={noticeTag}
                   onChange={(e) => setNoticeTag(e.target.value)}
+                  maxLength={40}
                   placeholder="Tag (e.g. College Notice)"
                 />
                 <textarea
@@ -711,14 +795,92 @@ function AdminPanel({
                   rows={3}
                   value={noticeText}
                   onChange={(e) => setNoticeText(e.target.value)}
+                  minLength={3}
+                  maxLength={1000}
                   placeholder="Write an official announcement for students..."
                   required
                 />
-                <button type="submit" className="wp-primary-btn" disabled={!canPublishSelectedTarget}>
-                  {canPublishSelectedTarget ? "Publish Official Notice" : "Admin Access Required for Target"}
+                <div className="wp-meta-row" style={{ fontSize: "11px" }}>
+                  <span>Min 3 characters · Max 1000 characters</span>
+                  <span>{noticeText.length}/1000</span>
+                </div>
+                {noticeFeedback && (
+                  <div className={`wp-notice ${noticeFeedback.type}`} style={{ marginBottom: 0 }}>
+                    {noticeFeedback.text}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="wp-primary-btn"
+                  disabled={!canPublishSelectedTarget || publishingNotice}
+                >
+                  {publishingNotice
+                    ? "Publishing..."
+                    : canPublishSelectedTarget
+                      ? "Publish Official Notice"
+                      : "Admin Access Required for Target"}
                 </button>
               </div>
             </form>
+
+            <div className="wp-card" style={{ marginBottom: "20px" }}>
+              <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
+                <h3 style={{ margin: 0 }}>Recent Published Notices</h3>
+                <span className="wp-badge">{overview?.announcements.length ?? 0}</span>
+              </div>
+              {!overview || overview.announcements.length === 0 ? (
+                <p style={{ margin: 0 }}>No announcements published yet.</p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {overview.announcements.slice(0, 6).map((item) => {
+                    const canDeleteItem =
+                      !isGuest &&
+                      canManageTarget(currentUser, item.sourceType, item.sourceName);
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          background: "var(--sc-surface-alt)",
+                          border: "1px solid var(--sc-border)",
+                        }}
+                      >
+                        <div className="wp-meta-row" style={{ marginBottom: "4px", flexWrap: "wrap" }}>
+                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                            <span className="wp-badge">{item.tag}</span>
+                            {item.sourceName && (
+                              <span className="wp-badge">
+                                {item.sourceType === "community" ? "👥" : "🏫"} {item.sourceName}
+                              </span>
+                            )}
+                          </div>
+                          <span>{item.time}</span>
+                        </div>
+                        <strong style={{ color: "var(--sc-text)", fontSize: "13px", display: "block" }}>
+                          {item.title}
+                        </strong>
+                        <div className="wp-meta-row" style={{ marginTop: "6px" }}>
+                          <small style={{ color: "var(--sc-text-soft)" }}>
+                            {item.author ? `By ${item.author}` : "Official Notice"}
+                          </small>
+                          {canDeleteItem && (
+                            <button
+                              type="button"
+                              className="wp-secondary-btn"
+                              style={{ padding: "4px 10px", fontSize: "12px" }}
+                              onClick={() => handleDeleteNotice(item.id)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div className="wp-card">
               <h3>College &amp; Community Admins Overview</h3>

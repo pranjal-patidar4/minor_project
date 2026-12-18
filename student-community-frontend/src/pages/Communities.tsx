@@ -8,6 +8,7 @@ import {
   createAnnouncement,
   createCommunityDiscussion,
   createFile,
+  deleteAnnouncement,
   fetchAnnouncementsPage,
   fetchCommunities,
   fetchFiles,
@@ -108,6 +109,7 @@ function Communities({
   const [showAnnForm, setShowAnnForm] = useState(false);
   const [annTitle, setAnnTitle] = useState("");
   const [annTag, setAnnTag] = useState("Community Notice");
+  const [annSubmitting, setAnnSubmitting] = useState(false);
   const [actionNotice, setActionNotice] = useState("");
 
   const [expandedDiscussionId, setExpandedDiscussionId] = useState<number | null>(
@@ -388,27 +390,35 @@ function Communities({
       setActionError("Please log in to upload or request a community announcement.");
       return;
     }
+    const trimmed = annTitle.trim();
+    if (trimmed.length < 3) {
+      setActionError("Announcement message must be at least 3 characters.");
+      return;
+    }
     setActionError("");
     setActionNotice("");
+    setAnnSubmitting(true);
     try {
       if (isAdmin) {
         const created = await createAnnouncement({
-          title: annTitle.trim(),
+          title: trimmed,
           tag: annTag.trim() || "Community Notice",
           sourceType: "community",
           sourceName: selectedCommunity.name,
         });
         setCommunityAnnouncements((prev) => [created, ...prev]);
+        window.dispatchEvent(new Event("notifications-updated"));
         setActionNotice(`Announcement published for ${selectedCommunity.name}!`);
       } else {
         await submitUploadRequest({
           requestType: "announcement",
           targetType: "community",
           targetName: selectedCommunity.name,
-          title: annTitle.trim(),
+          title: trimmed,
           tag: annTag.trim() || "Community Notice",
         });
         window.dispatchEvent(new Event("requests-updated"));
+        window.dispatchEvent(new Event("notifications-updated"));
         setActionNotice(
           `Announcement request sent to ${selectedCommunity.name} admins! Check Notifications for status.`
         );
@@ -417,6 +427,18 @@ function Communities({
       setShowAnnForm(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not submit announcement.");
+    } finally {
+      setAnnSubmitting(false);
+    }
+  };
+
+  const handleDeleteCommunityAnnouncement = async (announcementId: number) => {
+    try {
+      await deleteAnnouncement(announcementId);
+      setCommunityAnnouncements((prev) => prev.filter((item) => item.id !== announcementId));
+      setActionNotice("Announcement removed.");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not delete announcement.");
     }
   };
 
@@ -1242,6 +1264,8 @@ function Communities({
                           placeholder="Announcement message..."
                           value={annTitle}
                           onChange={(e) => setAnnTitle(e.target.value)}
+                          minLength={3}
+                          maxLength={1000}
                           required
                         />
                         <input
@@ -1249,11 +1273,21 @@ function Communities({
                           placeholder="Tag (e.g. Meetup, Hackathon)"
                           value={annTag}
                           onChange={(e) => setAnnTag(e.target.value)}
+                          maxLength={40}
                           required
                         />
                       </div>
-                      <button type="submit" className="wp-primary-btn">
-                        {isAdmin ? "Publish Announcement" : "Send Request to Admin"}
+                      {actionError && (
+                        <div className="wp-notice error" style={{ marginBottom: "10px" }}>
+                          {actionError}
+                        </div>
+                      )}
+                      <button type="submit" className="wp-primary-btn" disabled={annSubmitting}>
+                        {annSubmitting
+                          ? "Submitting..."
+                          : isAdmin
+                            ? "Publish Announcement"
+                            : "Send Request to Admin"}
                       </button>
                     </form>
                   )}
@@ -1276,7 +1310,19 @@ function Communities({
                         >
                           <div className="wp-meta-row" style={{ marginBottom: "4px" }}>
                             <span className="wp-badge">{item.tag}</span>
-                            <span>{item.time}</span>
+                            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                              <span>{item.time}</span>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  className="wp-secondary-btn"
+                                  style={{ padding: "3px 8px", fontSize: "11px" }}
+                                  onClick={() => handleDeleteCommunityAnnouncement(item.id)}
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <strong style={{ color: "var(--sc-text)" }}>{item.title}</strong>
                         </div>
