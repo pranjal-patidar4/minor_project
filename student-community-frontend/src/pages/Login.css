@@ -460,8 +460,34 @@
   transform: translateX(4px);
 }
 
-.login-submit:active {
+.login-submit:active:not(:disabled) {
   transform: scale(0.99);
+}
+
+.login-submit:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.login-submit:disabled span {
+  transform: none;
+}
+
+.login-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: login-spin 0.7s linear infinite;
+}
+
+@keyframes login-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* REGISTER */
@@ -718,8 +744,15 @@
   transform: translateY(-2px);
 }
 
-.guest-login button:active {
+.guest-login button:active:not(:disabled) {
   transform: translateY(0);
+}
+
+.guest-login button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 /* MOBILE */

@@ -1,5 +1,11 @@
-import { useState, type FormEvent } from "react";
-import { loginUser, type AuthUser } from "../lib/api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  ApiError,
+  loginUser,
+  seedPresentationDemoData,
+  warmUpBackend,
+  type AuthUser,
+} from "../lib/api";
 import "./Login.css";
 
 function GraduationIcon() {
@@ -43,38 +49,77 @@ function Login({
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState("Logging in...");
+  const isSubmittingRef = useRef(false);
+
+  useEffect(() => {
+    void warmUpBackend();
+  }, []);
 
   const handleLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
+
     setError("");
 
-    if (!email.trim() || !password.trim()) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setError("Please enter your email and password.");
       return;
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    isSubmittingRef.current = true;
     setLoading(true);
+    setLoadingLabel("Logging in...");
     try {
-      const response = await loginUser(email.trim(), password);
+      const response = await loginUser(trimmedEmail, password, {
+        onRetry: () => setLoadingLabel("Waking up server, retrying..."),
+      });
       onAuthSuccess(response.access_token, response.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to login right now.");
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleDemoLogin = async () => {
+    if (isSubmittingRef.current) return;
+
     setError("");
     setEmail("aarav@campus.edu");
     setPassword("Student@123");
+    isSubmittingRef.current = true;
     setLoading(true);
+    setLoadingLabel("Logging in...");
     try {
-      const response = await loginUser("aarav@campus.edu", "Student@123");
+      let response;
+      try {
+        response = await loginUser("aarav@campus.edu", "Student@123", {
+          onRetry: () => setLoadingLabel("Waking up server, retrying..."),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setLoadingLabel("Preparing demo account...");
+          await seedPresentationDemoData();
+          response = await loginUser("aarav@campus.edu", "Student@123", {
+            onRetry: () => setLoadingLabel("Waking up server, retrying..."),
+          });
+        } else {
+          throw err;
+        }
+      }
       onAuthSuccess(response.access_token, response.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Demo login failed.");
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
@@ -189,7 +234,7 @@ function Login({
             <p>Please enter your details to login.</p>
           </div>
 
-          <form onSubmit={handleLogin}>
+          <form onSubmit={handleLogin} noValidate>
             {error && (
               <div
                 role="alert"
@@ -257,8 +302,9 @@ function Login({
             </div>
 
             <button type="submit" className="login-submit" disabled={loading}>
-              {loading ? "Logging in..." : "Login"}
-              <span>→</span>
+              {loading && <span className="login-spinner" aria-hidden="true"></span>}
+              {loading ? loadingLabel : "Login"}
+              {!loading && <span>→</span>}
             </button>
           </form>
 

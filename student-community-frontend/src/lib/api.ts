@@ -183,31 +183,115 @@ export type UniversityDetail = University & {
   students: Student[];
 };
 
-async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+
+export class ApiError extends Error {
+  status?: number;
+  isTransient: boolean;
+
+  constructor(message: string, options?: { status?: number; isTransient?: boolean }) {
+    super(message);
+    this.name = "ApiError";
+    this.status = options?.status;
+    this.isTransient = options?.isTransient ?? false;
+  }
+}
+
+let warmUpPromise: Promise<void> | null = null;
+let lastWarmUpAt = 0;
+
+/**
+ * Pre-warms the backend (and MongoDB pool) while the user types credentials,
+ * avoiding cold-start delays on the first Login/Signup click.
+ */
+export function warmUpBackend(): Promise<void> {
+  const now = Date.now();
+  if (warmUpPromise) {
+    return warmUpPromise;
+  }
+  if (now - lastWarmUpAt < 30_000) {
+    return Promise.resolve();
+  }
+
+  lastWarmUpAt = now;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
+  warmUpPromise = fetch(`${API_BASE_URL}/health/db`, {
+    method: "GET",
+    signal: controller.signal,
+  })
+    .then(() => undefined)
+    .catch(() => undefined)
+    .finally(() => {
+      window.clearTimeout(timeoutId);
+      warmUpPromise = null;
+    });
+
+  return warmUpPromise;
+}
+
+type ApiFetchOptions = RequestInit & {
+  timeoutMs?: number;
+};
+
+async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
   const token = getStoredToken();
-  const headers = new Headers(options.headers);
-  if (!headers.has("Content-Type") && options.body) {
+  const headers = new Headers(fetchOptions.headers);
+  if (!headers.has("Content-Type") && fetchOptions.body) {
     headers.set("Content-Type", "application/json");
   }
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers,
+      signal: controller.signal,
     });
-  } catch {
-    throw new Error(
-      `Cannot connect to backend server at ${API_BASE_URL}. Please start FastAPI (uvicorn app.main:app --reload).`
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        `Server at ${API_BASE_URL} took too long to respond. Please try again.`,
+        { isTransient: true }
+      );
+    }
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError("Request was cancelled.", { isTransient: false });
+    }
+    throw new ApiError(
+      `Cannot connect to backend server at ${API_BASE_URL}. Please start FastAPI (uvicorn app.main:app --reload).`,
+      { isTransient: true }
     );
+  } finally {
+    window.clearTimeout(timeoutId);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 
   const contentType = response.headers.get("content-type") || "";
   const data = contentType.includes("application/json")
-    ? await response.json()
+    ? await response.json().catch(() => null)
     : null;
 
   if (!response.ok) {
@@ -221,29 +305,76 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
         message = data.error;
       }
     }
-    throw new Error(message);
+    throw new ApiError(message, {
+      status: response.status,
+      isTransient: TRANSIENT_HTTP_STATUSES.has(response.status),
+    });
   }
 
   return data as T;
 }
 
-export async function loginUser(email: string, password: string): Promise<AuthResponse> {
-  return apiFetch<AuthResponse>("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
+async function withTransientRetry<T>(
+  operation: () => Promise<T>,
+  options?: { maxRetries?: number; onRetry?: (attempt: number) => void }
+): Promise<T> {
+  const maxRetries = options?.maxRetries ?? 2;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await operation();
+    } catch (err) {
+      lastError = err;
+      const shouldRetry =
+        attempt < maxRetries &&
+        err instanceof ApiError &&
+        err.isTransient;
+      if (!shouldRetry) {
+        throw err;
+      }
+      options?.onRetry?.(attempt + 1);
+      await new Promise((resolve) => window.setTimeout(resolve, 600 * (attempt + 1)));
+    }
+  }
+
+  throw lastError;
 }
 
-export async function registerUser(payload: {
-  username: string;
-  email: string;
-  password: string;
-  full_name?: string;
-}): Promise<AuthResponse> {
-  return apiFetch<AuthResponse>("/auth/register", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+export async function loginUser(
+  email: string,
+  password: string,
+  options?: { onRetry?: (attempt: number) => void }
+): Promise<AuthResponse> {
+  return withTransientRetry(
+    () =>
+      apiFetch<AuthResponse>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+        timeoutMs: 18000,
+      }),
+    { maxRetries: 2, onRetry: options?.onRetry }
+  );
+}
+
+export async function registerUser(
+  payload: {
+    username: string;
+    email: string;
+    password: string;
+    full_name?: string;
+  },
+  options?: { onRetry?: (attempt: number) => void }
+): Promise<AuthResponse> {
+  return withTransientRetry(
+    () =>
+      apiFetch<AuthResponse>("/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeoutMs: 18000,
+      }),
+    { maxRetries: 2, onRetry: options?.onRetry }
+  );
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser> {

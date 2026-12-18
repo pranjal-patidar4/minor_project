@@ -155,3 +155,15 @@ def test_openapi_schema_exposes_auth_endpoints(client) -> None:
     docs_resp = client.get("/docs")
     assert docs_resp.status_code == 200
 
+
+def test_seed_demo_enables_demo_student_login(client) -> None:
+    seed_resp = client.post("/admin/seed-demo")
+    assert seed_resp.status_code == 200
+
+    login = client.post(
+        "/auth/login",
+        json={"email": "aarav@campus.edu", "password": "Student@123"},
+    )
+    assert login.status_code == 200
+    assert login.json()["user"]["email"] == "aarav@campus.edu"
+

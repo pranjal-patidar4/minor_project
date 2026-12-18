@@ -1,11 +1,12 @@
-from datetime import datetime
+import asyncio
+from datetime import datetime, timezone
 from typing import Any
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.database import get_database
-from app.core.security import get_current_user, get_optional_current_user
+from app.core.security import get_current_user, get_optional_current_user, hash_password
 from app.schemas.auth import UserResponse
 from app.schemas.platform import (
     AddGroupMembersRequest,
@@ -1000,6 +1001,34 @@ async def seed_presentation_demo_data(db=Depends(get_database)) -> dict[str, Any
                 inserted += 1
         inserted_counts[collection_name] = inserted
         totals[collection_name] = await col.count_documents({})
+
+    users_col = db["users"]
+    demo_email = "aarav@campus.edu"
+    existing_demo = await users_col.find_one({"email": demo_email})
+    if existing_demo is None:
+        now = datetime.now(timezone.utc)
+        hashed_pw = await asyncio.to_thread(hash_password, "Student@123")
+        await users_col.insert_one(
+            {
+                "username": "aarav_sharma",
+                "username_lower": "aarav_sharma",
+                "email": demo_email,
+                "full_name": "Aarav Sharma",
+                "college": "Acropolis Institute",
+                "department": "Computer Science",
+                "year": "3rd Year",
+                "bio": "Full-stack learner passionate about Python backends and React UIs.",
+                "hashed_password": hashed_pw,
+                "role": "member",
+                "is_active": True,
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+        inserted_counts["users"] = 1
+    else:
+        inserted_counts["users"] = 0
+    totals["users"] = await users_col.count_documents({})
 
     return {
         "status": "ok",

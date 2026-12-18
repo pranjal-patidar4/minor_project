@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { registerUser, type AuthUser } from "../lib/api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { registerUser, warmUpBackend, type AuthUser } from "../lib/api";
 import "./Login.css";
 import "./Signup.css";
 
@@ -47,9 +47,17 @@ function Signup({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState("Creating Account...");
+  const isSubmittingRef = useRef(false);
+
+  useEffect(() => {
+    void warmUpBackend();
+  }, []);
 
   const handleSignup = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
+
     setError("");
 
     const cleanedUsername = username.trim();
@@ -68,18 +76,26 @@ function Signup({
       return;
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
+    setLoadingLabel("Creating Account...");
     try {
-      const response = await registerUser({
-        username: cleanedUsername,
-        email: email.trim(),
-        password,
-        full_name: name.trim() || undefined,
-      });
+      const response = await registerUser(
+        {
+          username: cleanedUsername,
+          email: email.trim(),
+          password,
+          full_name: name.trim() || undefined,
+        },
+        {
+          onRetry: () => setLoadingLabel("Waking up server, retrying..."),
+        }
+      );
       onAuthSuccess(response.access_token, response.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create account.");
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
@@ -300,8 +316,9 @@ function Signup({
               className="login-submit signup-submit"
               disabled={loading}
             >
-              {loading ? "Creating Account..." : "Create Account"}
-              <span>→</span>
+              {loading && <span className="login-spinner" aria-hidden="true"></span>}
+              {loading ? loadingLabel : "Create Account"}
+              {!loading && <span>→</span>}
             </button>
           </form>
 

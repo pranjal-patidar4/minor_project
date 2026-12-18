@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -65,12 +66,13 @@ async def register(
         )
 
     now = datetime.now(timezone.utc)
+    hashed_password = await asyncio.to_thread(hash_password, payload.password)
     user_doc = {
         "username": payload.username,
         "username_lower": username_lower,
         "email": payload.email,
         "full_name": payload.full_name,
-        "hashed_password": hash_password(payload.password),
+        "hashed_password": hashed_password,
         "role": "member",
         "is_active": True,
         "created_at": now,
@@ -101,9 +103,14 @@ async def login(
     db=Depends(get_database),
 ) -> TokenResponse:
     user_doc = await db["users"].find_one({"email": payload.email})
-    if user_doc is None or not verify_password(
-        payload.password, user_doc["hashed_password"]
-    ):
+    password_ok = (
+        await asyncio.to_thread(
+            verify_password, payload.password, user_doc["hashed_password"]
+        )
+        if user_doc is not None
+        else False
+    )
+    if user_doc is None or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
