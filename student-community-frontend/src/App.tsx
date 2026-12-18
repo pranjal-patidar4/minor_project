@@ -187,6 +187,7 @@ function App() {
         onChat={() => setCurrentPage("chat")}
         isGuest={isGuest}
         currentUser={currentUser}
+        onUserUpdated={setCurrentUser}
       />
     );
   }

@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or .env."""
 
-    app_name: str = "Community Platform API"
+    app_name: str = "Campus Hub API"
     app_version: str = "0.1.0"
     debug: bool = True
 

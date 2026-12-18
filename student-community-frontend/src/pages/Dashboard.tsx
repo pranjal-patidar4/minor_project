@@ -93,7 +93,7 @@ function Dashboard({
         <header className="dashboard-header">
           <div className="dashboard-title">
             <h2>Dashboard</h2>
-            <p>Welcome to your student community workspace</p>
+            <p>Welcome to your Campus Hub workspace</p>
           </div>
 
           <div className="dashboard-search">
@@ -139,7 +139,7 @@ function Dashboard({
         {/* Welcome Banner */}
         <section className="dashboard-welcome">
           <div>
-            <span className="welcome-tag">STUDENT COMMUNITY</span>
+            <span className="welcome-tag">CAMPUS HUB</span>
             <h1>Welcome Back, {displayName}! 👋</h1>
             <p>
               Connect with your campus, share knowledge and grow together.
@@ -147,7 +147,7 @@ function Dashboard({
           </div>
 
           <div className="welcome-decoration">
-            <div className="decoration-circle">SC</div>
+            <div className="decoration-circle">CH</div>
           </div>
         </section>
 
@@ -286,7 +286,7 @@ function Dashboard({
             <div className="activity-item">
               <span>🎓</span>
               <div>
-                <p>Welcome to Student Community!</p>
+                <p>Welcome to Campus Hub!</p>
                 <small>Connected to MongoDB Atlas workspace</small>
               </div>
             </div>

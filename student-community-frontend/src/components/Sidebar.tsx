@@ -93,8 +93,8 @@ function Sidebar({
 
       <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
         <div className="sidebar-logo">
-          <div className="logo-icon">SC</div>
-          <h2>Student Community</h2>
+          <div className="logo-icon">CH</div>
+          <h2>Campus Hub</h2>
         </div>
 
         <nav className="sidebar-menu">

@@ -102,7 +102,7 @@ function Login({
               <GraduationIcon />
             </div>
 
-            <span>Student Community</span>
+            <span>Campus Hub</span>
           </div>
 
           <div className="login-poster-content">

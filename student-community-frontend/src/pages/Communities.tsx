@@ -640,7 +640,7 @@ function Communities({
             <div className="hero-orbit orbit-one" />
             <div className="hero-orbit orbit-two" />
             <div className="hero-center">
-              <span>SC</span>
+              <span>CH</span>
               <small>TOGETHER</small>
             </div>
             <div className="hero-person hero-person-one">CD</div>
@@ -686,11 +686,7 @@ function Communities({
                   setShowCreateCommunityForm((prev) => !prev);
                 }}
               >
-                {showCreateCommunityForm
-                  ? "Close Form"
-                  : isGlobalAdmin
-                    ? "+ Create Community"
-                    : "+ Request Community"}
+                {showCreateCommunityForm ? "Close Form" : "+ Create Community"}
               </button>
               <span className="communities-count">
                 {filteredCommunities.length} communities
@@ -1644,7 +1640,7 @@ function Communities({
         )}
 
         <footer className="communities-footer">
-          <span>Student Community Platform</span>
+          <span>Campus Hub</span>
           <span>Learn together. Grow together.</span>
         </footer>
       </main>

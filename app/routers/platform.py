@@ -410,7 +410,7 @@ async def get_dashboard(
 @router.get("/campus", summary="Get campus explorer directory data")
 async def get_campus(db=Depends(get_database)) -> dict[str, Any]:
     universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
-    communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(3)
+    communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(3)
     return {
         "universities": universities,

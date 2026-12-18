@@ -4,7 +4,7 @@ import "./Header.css";
 function Header() {
   return (
     <header className="header">
-      <h2 className="logo">🎓 Student Community</h2>
+      <h2 className="logo">🎓 Campus Hub</h2>
 
       <nav className="navigation">
         <a href="/">Home</a>

@@ -159,7 +159,7 @@ function StudentProfile({
       <main className="student-profile-main">
         <div className="student-profile-heading">
           <div>
-            <span>STUDENT COMMUNITY</span>
+            <span>CAMPUS HUB</span>
             <h1>Student Directory</h1>
             <p>Discover and connect with students in your campus community.</p>
           </div>

@@ -97,7 +97,7 @@ function Settings({
               <div>
                 <h3>Appearance &amp; Theme</h3>
                 <p>
-                  Switch between Light and Dark theme across the entire Student Community
+                  Switch between Light and Dark theme across the entire Campus Hub
                   platform. Your choice is saved automatically.
                 </p>
               </div>

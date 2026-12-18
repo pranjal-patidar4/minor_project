@@ -118,7 +118,7 @@ function Signup({
             <div className="login-brand-icon">
               <GraduationIcon />
             </div>
-            <span>Student Community</span>
+            <span>Campus Hub</span>
           </div>
 
           <div className="login-poster-content">

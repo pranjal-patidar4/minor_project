@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
 import {
+  createUniversity,
   fetchCampus,
+  submitUploadRequest,
   type AuthUser,
+  type Community,
   type Student,
   type University,
 } from "../lib/api";
 import "./CampusExplorer.css";
+import "./WorkspacePages.css";
 
 type CampusExplorerProps = {
   onLogout: () => void;
@@ -15,6 +19,7 @@ type CampusExplorerProps = {
   onChat: () => void;
   isGuest?: boolean;
   currentUser?: AuthUser | null;
+  onUserUpdated?: (user: AuthUser) => void;
 };
 
 const fallbackUniversities: University[] = [
@@ -61,18 +66,38 @@ function CampusExplorer({
   onChat,
   isGuest = false,
   currentUser,
+  onUserUpdated,
 }: CampusExplorerProps) {
   const [universities, setUniversities] = useState<University[]>(fallbackUniversities);
+  const [communities, setCommunities] = useState<Community[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
   const [loading, setLoading] = useState(true);
+
+  const [showCreateCampusForm, setShowCreateCampusForm] = useState(false);
+  const [campusName, setCampusName] = useState("");
+  const [campusShort, setCampusShort] = useState("");
+  const [campusLocation, setCampusLocation] = useState("");
+  const [campusType, setCampusType] = useState("Private Institute");
+  const [campusCategory, setCampusCategory] = useState("Technology");
+  const [campusDesc, setCampusDesc] = useState("");
+  const [submittingCampus, setSubmittingCampus] = useState(false);
+  const [campusNotice, setCampusNotice] = useState<{
+    type: "error" | "success" | "info";
+    text: string;
+  } | null>(null);
+
+  const isGlobalAdmin = !isGuest && currentUser?.role === "admin";
 
   useEffect(() => {
     fetchCampus()
       .then((data) => {
         if (data.universities?.length) {
           setUniversities(data.universities);
+        }
+        if (data.communities?.length) {
+          setCommunities(data.communities);
         }
         if (data.students?.length) {
           setStudents(data.students);
@@ -83,6 +108,85 @@ function CampusExplorer({
       })
       .finally(() => setLoading(false));
   }, []);
+
+  const handleCreateOrRequestCampus = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isGuest || !currentUser) {
+      setCampusNotice({
+        type: "error",
+        text: "Please login first to create or request a campus.",
+      });
+      return;
+    }
+
+    const cleanName = campusName.trim().replace(/\s+/g, " ");
+    if (cleanName.length < 2) {
+      setCampusNotice({ type: "error", text: "Campus name must be at least 2 characters." });
+      return;
+    }
+    if (
+      universities.some(
+        (u) => u.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+      )
+    ) {
+      setCampusNotice({
+        type: "error",
+        text: `Campus '${cleanName}' already exists. One name cannot be used twice.`,
+      });
+      return;
+    }
+
+    setSubmittingCampus(true);
+    setCampusNotice(null);
+    try {
+      if (isGlobalAdmin) {
+        const res = await createUniversity({
+          name: cleanName,
+          short: campusShort.trim(),
+          location: campusLocation.trim(),
+          type: campusType,
+          filterCategory: campusCategory,
+          description: campusDesc.trim(),
+        });
+        setUniversities((prev) => [...prev, res.university]);
+        onUserUpdated?.(res.user);
+        setCampusNotice({
+          type: "success",
+          text: `Campus '${res.university.name}' created and you are set as its Admin!`,
+        });
+      } else {
+        await submitUploadRequest({
+          requestType: "create_university",
+          targetType: "college",
+          targetName: cleanName,
+          title: cleanName,
+          short: campusShort.trim(),
+          location: campusLocation.trim(),
+          orgType: campusType,
+          filterCategory: campusCategory,
+          description: campusDesc.trim(),
+        });
+        window.dispatchEvent(new Event("requests-updated"));
+        window.dispatchEvent(new Event("notifications-updated"));
+        setCampusNotice({
+          type: "info",
+          text: `Request to create '${cleanName}' sent to Global Admin (Pranjal)! Once approved, you will become its Admin.`,
+        });
+      }
+      setCampusName("");
+      setCampusShort("");
+      setCampusLocation("");
+      setCampusDesc("");
+      setShowCreateCampusForm(false);
+    } catch (err) {
+      setCampusNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not process campus request.",
+      });
+    } finally {
+      setSubmittingCampus(false);
+    }
+  };
 
   const filteredUniversities = useMemo(() => {
     return universities.filter((university) => {
@@ -181,13 +285,156 @@ function CampusExplorer({
           <div className="campus-section-heading">
             <div>
               <span className="campus-eyebrow">DISCOVER PLACES</span>
-              <h2>Explore Universities</h2>
+              <h2>Explore Campuses</h2>
               <p>Find your institute and explore its student network.</p>
             </div>
-            <span className="campus-result-count">
-              {filteredUniversities.length} Institutes
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="wp-primary-btn"
+                onClick={() => {
+                  if (isGuest || !currentUser) {
+                    setCampusNotice({
+                      type: "error",
+                      text: "Please login first to create or request a campus.",
+                    });
+                    return;
+                  }
+                  setCampusNotice(null);
+                  setShowCreateCampusForm((prev) => !prev);
+                }}
+              >
+                {showCreateCampusForm ? "Close Form" : "+ Create Campus"}
+              </button>
+              <span className="campus-result-count">
+                {filteredUniversities.length} Campuses
+              </span>
+            </div>
           </div>
+
+          {campusNotice && (
+            <div className={`wp-notice ${campusNotice.type}`} style={{ marginBottom: "16px" }}>
+              {campusNotice.text}
+            </div>
+          )}
+
+          {showCreateCampusForm && (
+            <form
+              className="wp-form-card"
+              onSubmit={handleCreateOrRequestCampus}
+              style={{ marginBottom: "18px" }}
+            >
+              <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
+                {isGlobalAdmin
+                  ? "Create New Campus / University"
+                  : "Request New Campus / University (Global Admin Approval)"}
+              </h3>
+              <p style={{ margin: "0 0 12px", fontSize: "13px", color: "var(--sc-text-soft)" }}>
+                {isGlobalAdmin
+                  ? "Duplicate names across Campuses or Communities are not allowed."
+                  : "Your request will go to the Global Admin (Pranjal). Once approved, you automatically become this campus's Admin."}
+              </p>
+              <div className="wp-form-grid">
+                <div>
+                  <label className="wp-label" htmlFor="new-campus-name">
+                    Campus / University Name (Unique)
+                  </label>
+                  <input
+                    id="new-campus-name"
+                    className="wp-input"
+                    value={campusName}
+                    onChange={(e) => setCampusName(e.target.value)}
+                    placeholder="e.g. SGSITS Indore"
+                    minLength={2}
+                    maxLength={120}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="wp-label" htmlFor="new-campus-short">
+                    Short Name (optional)
+                  </label>
+                  <input
+                    id="new-campus-short"
+                    className="wp-input"
+                    value={campusShort}
+                    onChange={(e) => setCampusShort(e.target.value)}
+                    placeholder="e.g. SGSITS"
+                    maxLength={12}
+                  />
+                </div>
+                <div>
+                  <label className="wp-label" htmlFor="new-campus-location">
+                    Location
+                  </label>
+                  <input
+                    id="new-campus-location"
+                    className="wp-input"
+                    value={campusLocation}
+                    onChange={(e) => setCampusLocation(e.target.value)}
+                    placeholder="e.g. Indore, Madhya Pradesh"
+                    minLength={2}
+                    maxLength={120}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="wp-label" htmlFor="new-campus-type">
+                    Institution Type
+                  </label>
+                  <select
+                    id="new-campus-type"
+                    className="wp-select"
+                    value={campusType}
+                    onChange={(e) => setCampusType(e.target.value)}
+                  >
+                    <option value="Private Institute">Private Institute</option>
+                    <option value="State University">State University</option>
+                    <option value="Institute of National Importance">
+                      Institute of National Importance
+                    </option>
+                    <option value="Autonomous College">Autonomous College</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="wp-label" htmlFor="new-campus-cat">
+                    Category
+                  </label>
+                  <select
+                    id="new-campus-cat"
+                    className="wp-select"
+                    value={campusCategory}
+                    onChange={(e) => setCampusCategory(e.target.value)}
+                  >
+                    <option value="Technology">Technology</option>
+                    <option value="Universities">Universities</option>
+                    <option value="Management">Management</option>
+                  </select>
+                </div>
+              </div>
+              <div style={{ marginBottom: "14px" }}>
+                <label className="wp-label" htmlFor="new-campus-desc">
+                  Description
+                </label>
+                <textarea
+                  id="new-campus-desc"
+                  className="wp-textarea"
+                  rows={2}
+                  value={campusDesc}
+                  onChange={(e) => setCampusDesc(e.target.value)}
+                  placeholder="Brief details about this campus/university..."
+                  maxLength={500}
+                />
+              </div>
+              <button type="submit" className="wp-primary-btn" disabled={submittingCampus}>
+                {submittingCampus
+                  ? "Submitting..."
+                  : isGlobalAdmin
+                    ? "Create Campus"
+                    : "Send Request to Global Admin"}
+              </button>
+            </form>
+          )}
 
           <div className="campus-search-box">
             <span className="campus-search-icon">⌕</span>
@@ -314,11 +561,29 @@ function CampusExplorer({
               <h2>Discover Communities</h2>
               <p>Find groups built around your interests.</p>
             </div>
-            <span className="campus-view-label">Community Preview</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="wp-secondary-btn"
+                onClick={onCommunities}
+              >
+                + Create Community
+              </button>
+              <span className="campus-view-label">Community Preview</span>
+            </div>
           </div>
 
           <div className="campus-community-grid">
-            {communityPreviews.map((community) => (
+            {(communities.length > 0
+              ? communities.map((c, idx) => ({
+                  icon: c.initials || "⌘",
+                  name: c.name,
+                  category: c.category,
+                  members: `${c.members} members`,
+                  color: ["community-purple", "community-blue", "community-orange"][idx % 3],
+                }))
+              : communityPreviews
+            ).map((community) => (
               <article className="campus-community-card" key={community.name}>
                 <div className={`community-icon ${community.color}`}>
                   {community.icon}
@@ -381,7 +646,7 @@ function CampusExplorer({
 
         {/* Footer */}
         <footer className="campus-footer">
-          <span>Student Community Platform</span>
+          <span>Campus Hub</span>
           <span>Discover · Connect · Grow</span>
         </footer>
       </main>

@@ -24,7 +24,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Backend APIs for the Student Community Platform built with FastAPI and MongoDB.",
+    description="Backend APIs for Campus Hub built with FastAPI and MongoDB.",
     lifespan=lifespan,
 )
 

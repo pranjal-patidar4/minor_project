@@ -7,7 +7,6 @@ import {
   createAnnouncement,
   createFile,
   createStudentProfile,
-  createUniversity,
   fetchAnnouncementsPage,
   fetchFiles,
   fetchUniversitiesWithStudents,
@@ -68,14 +67,8 @@ function Universities({
   const [searchStudent, setSearchStudent] = useState("");
 
   const [activeForm, setActiveForm] = useState<
-    "none" | "student" | "announcement" | "file" | "admins" | "create_university"
+    "none" | "student" | "announcement" | "file" | "admins"
   >("none");
-  const [newUniName, setNewUniName] = useState("");
-  const [newUniShort, setNewUniShort] = useState("");
-  const [newUniLocation, setNewUniLocation] = useState("");
-  const [newUniType, setNewUniType] = useState("Private Institute");
-  const [newUniCategory, setNewUniCategory] = useState("Technology");
-  const [newUniDesc, setNewUniDesc] = useState("");
   const [studentName, setStudentName] = useState("");
   const [departmentName, setDepartmentName] = useState("Computer Science");
   const [studentYear, setStudentYear] = useState("1st Year");
@@ -354,88 +347,6 @@ function Universities({
     }
   };
 
-  const isGlobalAdmin = !isGuest && currentUser?.role === "admin";
-
-  const handleCreateOrRequestUniversity = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (isGuest || !currentUser) {
-      setNotice({
-        type: "error",
-        text: "Please login first to create or request a university.",
-      });
-      return;
-    }
-
-    const cleanName = newUniName.trim().replace(/\s+/g, " ");
-    if (cleanName.length < 2) {
-      setNotice({ type: "error", text: "University name must be at least 2 characters." });
-      return;
-    }
-    if (
-      universities.some(
-        (u) => u.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
-      )
-    ) {
-      setNotice({
-        type: "error",
-        text: `University '${cleanName}' already exists. One name cannot be used twice.`,
-      });
-      return;
-    }
-
-    setSubmitting(true);
-    setNotice(null);
-    try {
-      if (isGlobalAdmin) {
-        const res = await createUniversity({
-          name: cleanName,
-          short: newUniShort.trim(),
-          location: newUniLocation.trim(),
-          type: newUniType,
-          filterCategory: newUniCategory,
-          description: newUniDesc.trim(),
-        });
-        onUserUpdated?.(res.user);
-        setSelectedUniId(res.university.id);
-        refreshUniversities();
-        setNotice({
-          type: "success",
-          text: `University '${res.university.name}' created and you are set as its Admin!`,
-        });
-      } else {
-        await submitUploadRequest({
-          requestType: "create_university",
-          targetType: "college",
-          targetName: cleanName,
-          title: cleanName,
-          short: newUniShort.trim(),
-          location: newUniLocation.trim(),
-          orgType: newUniType,
-          filterCategory: newUniCategory,
-          description: newUniDesc.trim(),
-        });
-        window.dispatchEvent(new Event("requests-updated"));
-        window.dispatchEvent(new Event("notifications-updated"));
-        setNotice({
-          type: "info",
-          text: `Request to create '${cleanName}' sent to Global Admin (Pranjal)! Once approved, you will become its Admin.`,
-        });
-      }
-      setNewUniName("");
-      setNewUniShort("");
-      setNewUniLocation("");
-      setNewUniDesc("");
-      setActiveForm("none");
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "Could not process university request.",
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const hasPendingJoinHere =
     !isGuest &&
     currentUser &&
@@ -534,28 +445,6 @@ function Universities({
               onClick={onBackToCampus}
             >
               ← Back to Campus Explorer
-            </button>
-            <button
-              type="button"
-              className="wp-primary-btn"
-              onClick={() => {
-                if (isGuest || !currentUser) {
-                  setNotice({
-                    type: "error",
-                    text: "Please login first to create or request a university.",
-                  });
-                  return;
-                }
-                setActiveForm((prev) =>
-                  prev === "create_university" ? "none" : "create_university"
-                );
-              }}
-            >
-              {activeForm === "create_university"
-                ? "Close Form"
-                : isGlobalAdmin
-                  ? "+ Create University"
-                  : "+ Request University"}
             </button>
             {selectedUniversity && (
               <>
@@ -682,120 +571,6 @@ function Universities({
             isGuest={isGuest}
             onUserUpdated={onUserUpdated}
           />
-        )}
-
-        {activeForm === "create_university" && (
-          <form className="wp-form-card" onSubmit={handleCreateOrRequestUniversity}>
-            <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
-              {isGlobalAdmin
-                ? "Create New University / College"
-                : "Request New University / College (Global Admin Approval)"}
-            </h3>
-            <p style={{ margin: "0 0 12px", fontSize: "13px", color: "var(--sc-text-soft)" }}>
-              {isGlobalAdmin
-                ? "Duplicate names across Universities or Communities are not allowed."
-                : "Your request will go to the Global Admin (Pranjal). Once approved, you automatically become this university's Admin."}
-            </p>
-            <div className="wp-form-grid">
-              <div>
-                <label className="wp-label" htmlFor="new-uni-name">
-                  University / College Name (Unique)
-                </label>
-                <input
-                  id="new-uni-name"
-                  className="wp-input"
-                  value={newUniName}
-                  onChange={(e) => setNewUniName(e.target.value)}
-                  placeholder="e.g. SGSITS Indore"
-                  minLength={2}
-                  maxLength={120}
-                  required
-                />
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="new-uni-short">
-                  Short Name (optional)
-                </label>
-                <input
-                  id="new-uni-short"
-                  className="wp-input"
-                  value={newUniShort}
-                  onChange={(e) => setNewUniShort(e.target.value)}
-                  placeholder="e.g. SGSITS"
-                  maxLength={12}
-                />
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="new-uni-location">
-                  Location
-                </label>
-                <input
-                  id="new-uni-location"
-                  className="wp-input"
-                  value={newUniLocation}
-                  onChange={(e) => setNewUniLocation(e.target.value)}
-                  placeholder="e.g. Indore, Madhya Pradesh"
-                  minLength={2}
-                  maxLength={120}
-                  required
-                />
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="new-uni-type">
-                  Institution Type
-                </label>
-                <select
-                  id="new-uni-type"
-                  className="wp-select"
-                  value={newUniType}
-                  onChange={(e) => setNewUniType(e.target.value)}
-                >
-                  <option value="Private Institute">Private Institute</option>
-                  <option value="State University">State University</option>
-                  <option value="Institute of National Importance">
-                    Institute of National Importance
-                  </option>
-                  <option value="Autonomous College">Autonomous College</option>
-                </select>
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="new-uni-cat">
-                  Category
-                </label>
-                <select
-                  id="new-uni-cat"
-                  className="wp-select"
-                  value={newUniCategory}
-                  onChange={(e) => setNewUniCategory(e.target.value)}
-                >
-                  <option value="Technology">Technology</option>
-                  <option value="Universities">Universities</option>
-                  <option value="Management">Management</option>
-                </select>
-              </div>
-            </div>
-            <div style={{ marginBottom: "14px" }}>
-              <label className="wp-label" htmlFor="new-uni-desc">
-                Description
-              </label>
-              <textarea
-                id="new-uni-desc"
-                className="wp-textarea"
-                rows={2}
-                value={newUniDesc}
-                onChange={(e) => setNewUniDesc(e.target.value)}
-                placeholder="Brief details about this university/college..."
-                maxLength={500}
-              />
-            </div>
-            <button type="submit" className="wp-primary-btn" disabled={submitting}>
-              {submitting
-                ? "Submitting..."
-                : isGlobalAdmin
-                  ? "Create University"
-                  : "Send Request to Global Admin"}
-            </button>
-          </form>
         )}
 
         {activeForm === "announcement" && selectedUniversity && (
