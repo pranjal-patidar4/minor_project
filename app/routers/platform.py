@@ -58,12 +58,13 @@ async def get_dashboard(
     current_user: UserResponse | None = Depends(get_optional_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
-    communities, conversations, announcements, events, files_count = await asyncio.gather(
+    communities, conversations, announcements, events, files_count, students_count = await asyncio.gather(
         db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100),
         db["conversations"].find({}, {"_id": 0}).sort("id", 1).to_list(100),
         db["announcements"].find({}, {"_id": 0}).sort("id", -1).to_list(100),
         db["events"].find({}, {"_id": 0}).sort("id", 1).to_list(100),
         db["files"].count_documents({}),
+        db["students"].count_documents({}),
     )
 
     user_email = current_user.email if current_user else None
@@ -83,6 +84,7 @@ async def get_dashboard(
             "messages": total_messages,
             "sharedFiles": files_count,
             "announcements": len(announcements),
+            "students": students_count,
         },
         "events": events,
         "announcements": announcements,

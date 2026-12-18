@@ -210,8 +210,8 @@ function Chat({
             style={{
               padding: "7px 12px",
               borderRadius: "999px",
-              background: "#f2ebfe",
-              color: "#5b32b4",
+              background: "var(--sc-accent-soft)",
+              color: "var(--sc-accent-text)",
               fontSize: "12px",
               fontWeight: 700,
             }}
@@ -273,13 +273,13 @@ function Chat({
                   margin: "10px 0 12px",
                   padding: "12px",
                   borderRadius: "12px",
-                  background: "#f7f4ff",
-                  border: "1px solid #dfd5f8",
+                  background: "var(--sc-surface-alt)",
+                  border: "1px solid var(--sc-border)",
                 }}
               >
                 {activeTab === "direct" ? (
                   <>
-                    <strong style={{ display: "block", fontSize: "12px", color: "#28134b", marginBottom: "8px" }}>
+                    <strong style={{ display: "block", fontSize: "12px", color: "var(--sc-text)", marginBottom: "8px" }}>
                       Search member to chat
                     </strong>
                     <input
@@ -292,7 +292,9 @@ function Chat({
                         boxSizing: "border-box",
                         padding: "8px 10px",
                         borderRadius: "8px",
-                        border: "1px solid #d4c8f5",
+                        border: "1px solid var(--sc-border-strong)",
+                        background: "var(--sc-surface)",
+                        color: "var(--sc-text)",
                         fontSize: "12px",
                         marginBottom: "8px",
                       }}
@@ -310,8 +312,8 @@ function Chat({
                               gap: "8px",
                               padding: "7px 9px",
                               borderRadius: "8px",
-                              border: "1px solid #e7e0fb",
-                              background: "#ffffff",
+                              border: "1px solid var(--sc-border)",
+                              background: "var(--sc-surface)",
                               cursor: "pointer",
                               textAlign: "left",
                             }}
@@ -320,17 +322,17 @@ function Chat({
                               {member.initials}
                             </span>
                             <span style={{ minWidth: 0 }}>
-                              <strong style={{ display: "block", fontSize: "12px", color: "#28134b" }}>
+                              <strong style={{ display: "block", fontSize: "12px", color: "var(--sc-text)" }}>
                                 {member.name}
                               </strong>
-                              <small style={{ fontSize: "11px", color: "#766990" }}>
+                              <small style={{ fontSize: "11px", color: "var(--sc-text-soft)" }}>
                                 @{member.username} · {member.email}
                               </small>
                             </span>
                           </button>
                         ))
                       ) : (
-                        <small style={{ color: "#766990", fontSize: "12px" }}>
+                        <small style={{ color: "var(--sc-text-soft)", fontSize: "12px" }}>
                           No other members found.
                         </small>
                       )}
@@ -338,7 +340,7 @@ function Chat({
                   </>
                 ) : (
                   <form onSubmit={handleCreateGroup} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                    <strong style={{ fontSize: "12px", color: "#28134b" }}>
+                    <strong style={{ fontSize: "12px", color: "var(--sc-text)" }}>
                       Create Group &amp; Add Members
                     </strong>
                     <input
@@ -352,7 +354,9 @@ function Chat({
                         boxSizing: "border-box",
                         padding: "8px 10px",
                         borderRadius: "8px",
-                        border: "1px solid #d4c8f5",
+                        border: "1px solid var(--sc-border-strong)",
+                        background: "var(--sc-surface)",
+                        color: "var(--sc-text)",
                         fontSize: "12px",
                       }}
                     />
@@ -366,7 +370,9 @@ function Chat({
                         boxSizing: "border-box",
                         padding: "7px 10px",
                         borderRadius: "8px",
-                        border: "1px solid #d4c8f5",
+                        border: "1px solid var(--sc-border-strong)",
+                        background: "var(--sc-surface)",
+                        color: "var(--sc-text)",
                         fontSize: "12px",
                       }}
                     />
@@ -382,8 +388,8 @@ function Chat({
                               gap: "8px",
                               padding: "6px 8px",
                               borderRadius: "8px",
-                              background: checked ? "#ece4ff" : "#ffffff",
-                              border: "1px solid #e7e0fb",
+                              background: checked ? "var(--sc-accent-soft)" : "var(--sc-surface)",
+                              border: "1px solid var(--sc-border)",
                               fontSize: "12px",
                               cursor: "pointer",
                             }}
@@ -393,10 +399,10 @@ function Chat({
                               checked={checked}
                               onChange={() => toggleGroupMemberEmail(member.email)}
                             />
-                            <span style={{ color: "#28134b", fontWeight: 600 }}>
+                            <span style={{ color: "var(--sc-text)", fontWeight: 600 }}>
                               {member.name}
                             </span>
-                            <small style={{ color: "#766990" }}>
+                            <small style={{ color: "var(--sc-text-soft)" }}>
                               (@{member.username})
                             </small>
                           </label>
@@ -501,8 +507,8 @@ function Chat({
                   <div
                     style={{
                       padding: "12px 18px",
-                      background: "#f7f4ff",
-                      borderBottom: "1px solid #e6defa",
+                      background: "var(--sc-surface-alt)",
+                      borderBottom: "1px solid var(--sc-border)",
                     }}
                   >
                     <input
@@ -515,7 +521,9 @@ function Chat({
                         boxSizing: "border-box",
                         padding: "8px 10px",
                         borderRadius: "8px",
-                        border: "1px solid #d4c8f5",
+                        border: "1px solid var(--sc-border-strong)",
+                        background: "var(--sc-surface)",
+                        color: "var(--sc-text)",
                         fontSize: "12px",
                         marginBottom: "8px",
                       }}
@@ -534,9 +542,9 @@ function Chat({
                             style={{
                               padding: "6px 10px",
                               borderRadius: "999px",
-                              border: "1px solid #d4c8f5",
-                              background: "#ffffff",
-                              color: "#5b32b4",
+                              border: "1px solid var(--sc-border-strong)",
+                              background: "var(--sc-surface)",
+                              color: "var(--sc-accent-text)",
                               fontSize: "12px",
                               fontWeight: 600,
                               cursor: "pointer",

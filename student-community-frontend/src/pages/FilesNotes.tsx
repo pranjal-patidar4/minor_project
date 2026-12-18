@@ -160,7 +160,7 @@ function FilesNotes({
 
         {showForm && (
           <form className="wp-form-card" onSubmit={handleUpload}>
-            <h3 style={{ marginTop: 0, color: "#28134b" }}>Share New File / Note</h3>
+            <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>Share New File / Note</h3>
             <div className="wp-form-grid">
               <div>
                 <label className="wp-label" htmlFor="file-title">Title</label>

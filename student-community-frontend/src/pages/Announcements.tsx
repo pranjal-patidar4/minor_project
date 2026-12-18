@@ -158,15 +158,15 @@ function Announcements({
                       style={{
                         padding: "14px",
                         borderRadius: "12px",
-                        background: "#faf8ff",
-                        border: "1px solid #ede6fb",
+                        background: "var(--sc-surface-alt)",
+                        border: "1px solid var(--sc-border)",
                       }}
                     >
                       <div className="wp-meta-row" style={{ marginBottom: "6px" }}>
                         <span className="wp-badge">{item.tag}</span>
                         <span>{item.time}</span>
                       </div>
-                      <strong style={{ color: "#28134b", fontSize: "15px" }}>
+                      <strong style={{ color: "var(--sc-text)", fontSize: "15px" }}>
                         {item.title}
                       </strong>
                     </div>
@@ -177,7 +177,7 @@ function Announcements({
 
             {!isGuest && currentUser && (
               <form className="wp-form-card" onSubmit={handlePublishAnnouncement}>
-                <h3 style={{ marginTop: 0, color: "#28134b" }}>
+                <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
                   Post Announcement
                 </h3>
                 <div className="wp-form-grid">
@@ -226,14 +226,14 @@ function Announcements({
                       style={{
                         padding: "14px",
                         borderRadius: "12px",
-                        background: "#f8fafc",
-                        border: "1px solid #e6ecf5",
+                        background: "var(--sc-surface-alt)",
+                        border: "1px solid var(--sc-border)",
                       }}
                     >
-                      <strong style={{ color: "#28134b", display: "block", marginBottom: "4px" }}>
+                      <strong style={{ color: "var(--sc-text)", display: "block", marginBottom: "4px" }}>
                         📅 {event.title}
                       </strong>
-                      <span style={{ fontSize: "13px", color: "#65597d" }}>
+                      <span style={{ fontSize: "13px", color: "var(--sc-text-soft)" }}>
                         {event.date} · {event.location}
                       </span>
                     </div>
@@ -244,7 +244,7 @@ function Announcements({
 
             {!isGuest && currentUser && (
               <form className="wp-form-card" onSubmit={handleCreateEvent}>
-                <h3 style={{ marginTop: 0, color: "#28134b" }}>Add Event</h3>
+                <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>Add Event</h3>
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   <input
                     className="wp-input"

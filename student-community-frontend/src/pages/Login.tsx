@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  ApiError,
-  loginUser,
-  seedPresentationDemoData,
-  warmUpBackend,
-  type AuthUser,
-} from "../lib/api";
+import { loginUser, warmUpBackend, type AuthUser } from "../lib/api";
 import "./Login.css";
 
 function GraduationIcon() {
@@ -83,41 +77,6 @@ function Login({
       onAuthSuccess(response.access_token, response.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to login right now.");
-    } finally {
-      isSubmittingRef.current = false;
-      setLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    if (isSubmittingRef.current) return;
-
-    setError("");
-    setEmail("aarav@campus.edu");
-    setPassword("Student@123");
-    isSubmittingRef.current = true;
-    setLoading(true);
-    setLoadingLabel("Logging in...");
-    try {
-      let response;
-      try {
-        response = await loginUser("aarav@campus.edu", "Student@123", {
-          onRetry: () => setLoadingLabel("Waking up server, retrying..."),
-        });
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          setLoadingLabel("Preparing demo account...");
-          await seedPresentationDemoData();
-          response = await loginUser("aarav@campus.edu", "Student@123", {
-            onRetry: () => setLoadingLabel("Waking up server, retrying..."),
-          });
-        } else {
-          throw err;
-        }
-      }
-      onAuthSuccess(response.access_token, response.user);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo login failed.");
     } finally {
       isSubmittingRef.current = false;
       setLoading(false);
@@ -242,9 +201,9 @@ function Login({
                   marginBottom: "14px",
                   padding: "10px 14px",
                   borderRadius: "10px",
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#b91c1c",
+                  background: "var(--sc-error-bg)",
+                  border: "1px solid var(--sc-error-border)",
+                  color: "var(--sc-error-text)",
                   fontSize: "13px",
                 }}
               >
@@ -308,17 +267,6 @@ function Login({
             </button>
           </form>
 
-          <p
-            style={{
-              marginTop: "12px",
-              fontSize: "12px",
-              color: "#64748b",
-              textAlign: "center",
-            }}
-          >
-            Demo student: <strong>aarav@campus.edu</strong> / <strong>Student@123</strong>
-          </p>
-
           <div className="login-register">
             Don't have an account?
             <a
@@ -332,22 +280,7 @@ function Login({
             </a>
           </div>
 
-          <div className="guest-login" style={{ display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" }}>
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              disabled={loading}
-              style={{
-                background: "#f4f0ff",
-                color: "#5b32b4",
-                border: "1px solid #d9cdf7",
-                borderRadius: "10px",
-                padding: "9px 16px",
-                fontWeight: 600,
-              }}
-            >
-              Demo Student Login (1-Click) →
-            </button>
+          <div className="guest-login">
             <span>Having trouble logging in?</span>
             <button type="button" onClick={onGuest}>
               Continue as Guest →

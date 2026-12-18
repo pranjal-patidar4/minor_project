@@ -239,7 +239,7 @@ function AdminPanel({
 
           <section>
             <form className="wp-form-card" onSubmit={handleBroadcast}>
-              <h3 style={{ marginTop: 0, color: "#28134b" }}>
+              <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
                 Quick Teacher / Admin Notice
               </h3>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
@@ -269,7 +269,7 @@ function AdminPanel({
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {(overview?.communities ?? []).map((community) => (
                   <div className="wp-meta-row" key={community.id}>
-                    <strong style={{ color: "#28134b" }}>{community.name}</strong>
+                    <strong style={{ color: "var(--sc-text)" }}>{community.name}</strong>
                     <span>{community.members.toLocaleString()} members</span>
                   </div>
                 ))}

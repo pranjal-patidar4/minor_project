@@ -368,7 +368,11 @@ def test_dashboard_matches_communities_chats_files_and_announcements(client, fak
     client.post(f"/chats/{tester_conv.json()['id']}/messages", headers=headers, json={"text": "Hello 1"})
     client.post(f"/chats/{tester_conv.json()['id']}/messages", headers=headers, json={"text": "Hello 2"})
 
-    # Files & announcements
+    # Files, students & announcements
+    client.post(
+        "/students",
+        json={"name": "Riya", "college": "Acropolis Institute", "department": "CS", "year": "2nd Year", "skills": ["Python"]},
+    )
     client.post(
         "/files",
         headers=headers,
@@ -391,5 +395,6 @@ def test_dashboard_matches_communities_chats_files_and_announcements(client, fak
     assert dash["stats"]["totalCommunities"] == len(comms)
     assert dash["stats"]["messages"] == expected_messages == 2
     assert dash["stats"]["sharedFiles"] == len(files) == 1
+    assert dash["stats"]["students"] == 1
     assert dash["stats"]["announcements"] == len(anns["announcements"]) == 2
     assert [a["title"] for a in dash["announcements"]] == [a["title"] for a in anns["announcements"]]

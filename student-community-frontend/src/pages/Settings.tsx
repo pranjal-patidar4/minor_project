@@ -1,5 +1,11 @@
+import { useEffect, useState } from "react";
 import Sidebar from "../components/Sidebar";
-import { API_BASE_URL, type AuthUser } from "../lib/api";
+import {
+  fetchDashboard,
+  getStoredLoginTime,
+  type AuthUser,
+  type DashboardData,
+} from "../lib/api";
 import type { ThemeMode } from "../lib/theme";
 import "./Dashboard.css";
 import "./WorkspacePages.css";
@@ -30,6 +36,37 @@ function Settings({
   onThemeChange,
 }: SettingsProps) {
   const isDark = theme === "dark";
+  const [stats, setStats] = useState<DashboardData["stats"] | null>(null);
+  const loginTimeIso = getStoredLoginTime();
+
+  useEffect(() => {
+    let active = true;
+    fetchDashboard()
+      .then((data) => {
+        if (active) setStats(data.stats);
+      })
+      .catch(() => {
+        // Keep graceful fallback if backend is unreachable
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.email, isGuest]);
+
+  const userName = isGuest
+    ? "Guest User"
+    : currentUser?.full_name || currentUser?.username || "Student";
+
+  const formattedLoginTime = isGuest
+    ? "Guest session"
+    : loginTimeIso
+      ? new Date(loginTimeIso).toLocaleString()
+      : "Active session";
+
+  const studentCountText = stats ? String(stats.students ?? 0) : "--";
+  const connectedCommunitiesText = stats
+    ? `${stats.communities} connected (of ${stats.totalCommunities})`
+    : "--";
 
   return (
     <div className="dashboard-layout">
@@ -47,7 +84,7 @@ function Settings({
         <header className="dashboard-header">
           <div>
             <h2>Settings</h2>
-            <p>Customize your theme appearance and manage your account connection</p>
+            <p>Customize your theme appearance and view your account summary</p>
           </div>
           <span className="wp-badge">
             {isGuest ? "Guest Session" : `@${currentUser?.username || "student"}`}
@@ -113,27 +150,29 @@ function Settings({
           </section>
 
           <section className="wp-card">
-            <h3>Account &amp; Connection Info</h3>
+            <h3>Account &amp; Activity Info</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
               <div className="wp-meta-row">
-                <span>Account Email</span>
+                <span>User Name</span>
+                <strong className="wp-meta-value">{userName}</strong>
+              </div>
+              <div className="wp-meta-row">
+                <span>Email</span>
                 <strong className="wp-meta-value">
                   {currentUser?.email || "Guest mode"}
                 </strong>
               </div>
               <div className="wp-meta-row">
-                <span>Role</span>
-                <span className="wp-badge">
-                  {currentUser?.role || "guest"}
-                </span>
+                <span>Time of Login</span>
+                <strong className="wp-meta-value">{formattedLoginTime}</strong>
               </div>
               <div className="wp-meta-row">
-                <span>Backend API</span>
-                <strong className="wp-meta-value">{API_BASE_URL}</strong>
+                <span>Number of Students</span>
+                <strong className="wp-meta-value">{studentCountText}</strong>
               </div>
               <div className="wp-meta-row">
-                <span>Database</span>
-                <strong className="wp-meta-success">MongoDB Atlas (commu_platform)</strong>
+                <span>Communities Connected</span>
+                <strong className="wp-meta-value">{connectedCommunitiesText}</strong>
               </div>
             </div>
 

@@ -15,7 +15,9 @@ import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import {
   fetchCurrentUser,
+  getStoredLoginTime,
   getStoredToken,
+  setStoredLoginTime,
   setStoredToken,
   type AuthUser,
   type Student,
@@ -62,9 +64,13 @@ function App() {
       .then((user) => {
         setCurrentUser(user);
         setIsGuest(false);
+        if (!getStoredLoginTime()) {
+          setStoredLoginTime(new Date().toISOString());
+        }
       })
       .catch(() => {
         setStoredToken(null);
+        setStoredLoginTime(null);
         setCurrentUser(null);
         setCurrentPage("login");
       });
@@ -95,6 +101,7 @@ function App() {
 
   const handleAuthSuccess = (token: string, user: AuthUser) => {
     setStoredToken(token);
+    setStoredLoginTime(new Date().toISOString());
     setCurrentUser(user);
     setIsGuest(false);
     setCurrentPage("dashboard");
@@ -102,6 +109,7 @@ function App() {
 
   const handleLogout = () => {
     setStoredToken(null);
+    setStoredLoginTime(null);
     setCurrentUser(null);
     setIsGuest(false);
     setSelectedStudent(null);
@@ -149,6 +157,7 @@ function App() {
         onSignup={() => setCurrentPage("signup")}
         onGuest={() => {
           setStoredToken(null);
+          setStoredLoginTime(null);
           setCurrentUser(null);
           setIsGuest(true);
           setCurrentPage("dashboard");

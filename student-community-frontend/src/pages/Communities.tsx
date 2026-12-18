@@ -605,8 +605,8 @@ function Communities({
                             gap: "10px",
                             padding: "16px",
                             borderRadius: "14px",
-                            background: "#f8fafc",
-                            border: "1px solid #e2e8f0",
+                            background: "var(--sc-surface-alt)",
+                            border: "1px solid var(--sc-border)",
                           }}
                         >
                           <input
@@ -618,7 +618,9 @@ function Communities({
                             style={{
                               padding: "10px 12px",
                               borderRadius: "8px",
-                              border: "1px solid #cbd5e1",
+                              border: "1px solid var(--sc-border-strong)",
+                              background: "var(--sc-surface)",
+                              color: "var(--sc-text)",
                             }}
                           />
                           <textarea
@@ -630,7 +632,9 @@ function Communities({
                             style={{
                               padding: "10px 12px",
                               borderRadius: "8px",
-                              border: "1px solid #cbd5e1",
+                              border: "1px solid var(--sc-border-strong)",
+                              background: "var(--sc-surface)",
+                              color: "var(--sc-text)",
                             }}
                           />
                           <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
@@ -642,7 +646,9 @@ function Communities({
                               style={{
                                 padding: "8px 10px",
                                 borderRadius: "8px",
-                                border: "1px solid #cbd5e1",
+                                border: "1px solid var(--sc-border-strong)",
+                                background: "var(--sc-surface)",
+                                color: "var(--sc-text)",
                                 width: "160px",
                               }}
                             />
@@ -717,7 +723,7 @@ function Communities({
                               style={{
                                 marginTop: "14px",
                                 paddingTop: "12px",
-                                borderTop: "1px solid #e2e8f0",
+                                borderTop: "1px solid var(--sc-border)",
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: "10px",
@@ -730,21 +736,22 @@ function Communities({
                                     style={{
                                       padding: "10px 12px",
                                       borderRadius: "10px",
-                                      background: "#f8fafc",
+                                      background: "var(--sc-surface-alt)",
+                                      border: "1px solid var(--sc-border)",
                                       fontSize: "13px",
                                     }}
                                   >
                                     <strong>{reply.author}</strong> ·{" "}
-                                    <span style={{ color: "#64748b" }}>
+                                    <span style={{ color: "var(--sc-text-muted)" }}>
                                       {reply.time}
                                     </span>
-                                    <p style={{ margin: "4px 0 0" }}>
+                                    <p style={{ margin: "4px 0 0", color: "var(--sc-text-soft)" }}>
                                       {reply.content}
                                     </p>
                                   </div>
                                 ))
                               ) : (
-                                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>
+                                <p style={{ fontSize: "13px", color: "var(--sc-text-muted)", margin: 0 }}>
                                   No replies stored yet. Be the first to reply!
                                 </p>
                               )}
@@ -760,7 +767,9 @@ function Communities({
                                       flex: 1,
                                       padding: "8px 12px",
                                       borderRadius: "8px",
-                                      border: "1px solid #cbd5e1",
+                                      border: "1px solid var(--sc-border-strong)",
+                                      background: "var(--sc-surface-alt)",
+                                      color: "var(--sc-text)",
                                     }}
                                   />
                                   <button

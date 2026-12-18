@@ -188,9 +188,9 @@ function StudentProfile({
               marginBottom: "16px",
               padding: "12px 16px",
               borderRadius: "12px",
-              background: feedback.type === "success" ? "#ecfdf5" : "#fef2f2",
-              border: `1px solid ${feedback.type === "success" ? "#a7f3d0" : "#fecaca"}`,
-              color: feedback.type === "success" ? "#047857" : "#b91c1c",
+              background: feedback.type === "success" ? "var(--sc-success-bg)" : "var(--sc-error-bg)",
+              border: `1px solid ${feedback.type === "success" ? "var(--sc-success-border)" : "var(--sc-error-border)"}`,
+              color: feedback.type === "success" ? "var(--sc-success-text)" : "var(--sc-error-text)",
               fontSize: "13px",
               fontWeight: 600,
             }}
@@ -203,14 +203,14 @@ function StudentProfile({
           <form
             onSubmit={handleCreateProfile}
             style={{
-              background: "#ffffff",
-              border: "1px solid #e2d7fa",
+              background: "var(--sc-surface)",
+              border: "1px solid var(--sc-border)",
               borderRadius: "18px",
               padding: "20px",
               marginBottom: "20px",
             }}
           >
-            <h2 style={{ margin: "0 0 14px", fontSize: "18px", color: "#28134b" }}>
+            <h2 style={{ margin: "0 0 14px", fontSize: "18px", color: "var(--sc-text)" }}>
               Create New Student Profile
             </h2>
             <div
@@ -227,7 +227,7 @@ function StudentProfile({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 required
-                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #d9cdf7" }}
+                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--sc-border-strong)", background: "var(--sc-surface-alt)", color: "var(--sc-text)" }}
               />
               <input
                 type="text"
@@ -236,7 +236,7 @@ function StudentProfile({
                 value={newCollege}
                 onChange={(e) => setNewCollege(e.target.value)}
                 required
-                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #d9cdf7" }}
+                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--sc-border-strong)", background: "var(--sc-surface-alt)", color: "var(--sc-text)" }}
               />
               <datalist id="college-list">
                 {knownColleges.map((c) => (
@@ -249,12 +249,12 @@ function StudentProfile({
                 value={newDepartment}
                 onChange={(e) => setNewDepartment(e.target.value)}
                 required
-                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #d9cdf7" }}
+                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--sc-border-strong)", background: "var(--sc-surface-alt)", color: "var(--sc-text)" }}
               />
               <select
                 value={newYear}
                 onChange={(e) => setNewYear(e.target.value)}
-                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #d9cdf7" }}
+                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--sc-border-strong)", background: "var(--sc-surface-alt)", color: "var(--sc-text)" }}
               >
                 <option>1st Year</option>
                 <option>2nd Year</option>
@@ -266,14 +266,14 @@ function StudentProfile({
                 placeholder="Skills (comma separated)"
                 value={newSkills}
                 onChange={(e) => setNewSkills(e.target.value)}
-                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #d9cdf7" }}
+                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--sc-border-strong)", background: "var(--sc-surface-alt)", color: "var(--sc-text)" }}
               />
               <input
                 type="url"
                 placeholder="GitHub URL (optional)"
                 value={newGithub}
                 onChange={(e) => setNewGithub(e.target.value)}
-                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #d9cdf7" }}
+                style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--sc-border-strong)", background: "var(--sc-surface-alt)", color: "var(--sc-text)" }}
               />
             </div>
             <textarea
@@ -286,7 +286,9 @@ function StudentProfile({
                 boxSizing: "border-box",
                 padding: "10px 12px",
                 borderRadius: "10px",
-                border: "1px solid #d9cdf7",
+                border: "1px solid var(--sc-border-strong)",
+                background: "var(--sc-surface-alt)",
+                color: "var(--sc-text)",
                 marginBottom: "12px",
               }}
             />

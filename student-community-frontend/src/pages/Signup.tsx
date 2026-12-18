@@ -217,9 +217,9 @@ function Signup({
                   marginBottom: "14px",
                   padding: "10px 14px",
                   borderRadius: "10px",
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#b91c1c",
+                  background: "var(--sc-error-bg)",
+                  border: "1px solid var(--sc-error-border)",
+                  color: "var(--sc-error-text)",
                   fontSize: "13px",
                 }}
               >

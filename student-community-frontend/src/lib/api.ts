@@ -3,6 +3,7 @@ export const API_BASE_URL =
   "http://127.0.0.1:8000";
 
 const TOKEN_STORAGE_KEY = "sc_access_token";
+const LOGIN_TIME_STORAGE_KEY = "sc_login_time";
 
 export function getStoredToken(): string | null {
   return sessionStorage.getItem(TOKEN_STORAGE_KEY);
@@ -14,6 +15,18 @@ export function setStoredToken(token: string | null): void {
     sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
   } else {
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export function getStoredLoginTime(): string | null {
+  return sessionStorage.getItem(LOGIN_TIME_STORAGE_KEY);
+}
+
+export function setStoredLoginTime(isoTime: string | null): void {
+  if (isoTime) {
+    sessionStorage.setItem(LOGIN_TIME_STORAGE_KEY, isoTime);
+  } else {
+    sessionStorage.removeItem(LOGIN_TIME_STORAGE_KEY);
   }
 }
 
@@ -46,6 +59,7 @@ export type DashboardData = {
     messages: number;
     sharedFiles: number;
     announcements: number;
+    students?: number;
   };
   events: {
     id: number;

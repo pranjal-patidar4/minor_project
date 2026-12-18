@@ -230,7 +230,7 @@ function Universities({
                 <div className="wp-meta-row">
                   <span>{uni.totalBranches} Branches</span>
                   <span>{uni.years.length} Years</span>
-                  <strong style={{ color: "#6a3bc9" }}>
+                  <strong style={{ color: "var(--sc-accent-text)" }}>
                     {uni.totalStudentsInDirectory} Students
                   </strong>
                 </div>
@@ -245,7 +245,7 @@ function Universities({
 
         {showAddForm && selectedUniversity && (
           <form className="wp-form-card" onSubmit={handleAddStudent}>
-            <h3 style={{ marginTop: 0, color: "#28134b" }}>
+            <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
               Add Student to {selectedUniversity.name}
             </h3>
             <div className="wp-form-grid">
@@ -470,8 +470,8 @@ function Universities({
                               fontSize: "11px",
                               padding: "3px 8px",
                               borderRadius: "999px",
-                              background: "#f4f0ff",
-                              color: "#5b32b4",
+                              background: "var(--sc-accent-soft)",
+                              color: "var(--sc-accent-text)",
                               fontWeight: 600,
                             }}
                           >
@@ -501,8 +501,8 @@ function Universities({
                               justifyContent: "space-between",
                               padding: "10px 12px",
                               borderRadius: "10px",
-                              border: "1px solid #ece6fa",
-                              background: "#faf8ff",
+                              border: "1px solid var(--sc-border)",
+                              background: "var(--sc-surface-alt)",
                               cursor: "pointer",
                               textAlign: "left",
                             }}
@@ -511,17 +511,17 @@ function Universities({
                               <strong
                                 style={{
                                   display: "block",
-                                  color: "#28134b",
+                                  color: "var(--sc-text)",
                                   fontSize: "14px",
                                 }}
                               >
                                 {student.name}
                               </strong>
-                              <small style={{ color: "#776a91", fontSize: "12px" }}>
+                              <small style={{ color: "var(--sc-text-muted)", fontSize: "12px" }}>
                                 {student.year} · {student.skills.slice(0, 3).join(", ")}
                               </small>
                             </div>
-                            <span style={{ color: "#7545d6", fontWeight: 700 }}>
+                            <span style={{ color: "var(--sc-accent)", fontWeight: 700 }}>
                               →
                             </span>
                           </button>
