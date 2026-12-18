@@ -1431,14 +1431,7 @@ _DEMO_SEED_DATA: dict[str, list[dict[str, Any]]] = {
                     "tag": "Projects",
                 }
             ],
-            "resources": [
-                {
-                    "name": "Data Structures & Algorithms Notes",
-                    "type": "PDF",
-                    "size": "2.4 MB",
-                    "author": "Alex Morgan",
-                }
-            ],
+            "resources": [],
             "people": [
                 {"name": "Alex Morgan", "initials": "AM", "role": "Moderator", "color": "person-purple"}
             ],
@@ -1489,14 +1482,23 @@ _DEMO_SEED_DATA: dict[str, list[dict[str, Any]]] = {
 
 _LEGACY_FAKE_TITLES = {
     "files": [
+        "Data Structures & Algorithms Notes",
+        "Python for Data Analysis Handbook",
+        "Full-Stack Web Development Roadmap",
+        "Campus Placement Aptitude & DSA Sheet",
         "Minor Project Presentation Deck (FastAPI + MongoDB)",
         "DBMS & OS Viva Question Bank",
     ],
     "announcements": [
+        "MongoDB Atlas backend is now live for Student Community!",
+        "Annual Campus Hackathon registrations close this Friday.",
         "Minor Project Live Demo & Viva Presentations begin this week in CS Seminar Hall.",
         "Mock Technical Interviews & Resume Review sessions open for 3rd and 4th year students.",
+        "Hands-on MongoDB Atlas & Cloud Backend session recording uploaded in Files / Notes.",
     ],
     "events": [
+        "Full-Stack & MongoDB Workshop",
+        "Campus Project Demo Day",
         "Minor Project Live Showcase & Jury Review",
         "Mock Interview & Coding Sprint",
     ],
@@ -1517,6 +1519,15 @@ async def cleanup_fake_content(
             res = await col.delete_many({"title": title})
             count += getattr(res, "deleted_count", 0)
         removed[collection_name] = count
+
+    comms = await db["communities"].find({}, {"_id": 0, "id": 1, "resources": 1}).to_list(100)
+    comm_res_cleared = 0
+    for comm in comms:
+        if comm.get("resources"):
+            await db["communities"].update_one({"id": comm["id"]}, {"$set": {"resources": []}})
+            comm_res_cleared += len(comm["resources"])
+    removed["communityResources"] = comm_res_cleared
+
     return {"status": "ok", "removed": removed}
 
 

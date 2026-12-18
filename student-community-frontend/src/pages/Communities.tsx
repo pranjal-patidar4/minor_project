@@ -59,14 +59,7 @@ const fallbackCommunities: Community[] = [
         tag: "Projects",
       },
     ],
-    resources: [
-      {
-        name: "Data Structures & Algorithms Notes",
-        type: "PDF",
-        size: "2.4 MB",
-        author: "Alex Morgan",
-      },
-    ],
+    resources: [],
     people: [
       { name: "Alex Morgan", initials: "AM", role: "Moderator", color: "person-purple" },
     ],
