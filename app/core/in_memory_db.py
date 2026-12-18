@@ -107,6 +107,18 @@ class InMemoryCollection:
                 return SimpleNamespace(matched_count=1, modified_count=1)
         return SimpleNamespace(matched_count=0, modified_count=0)
 
+    async def delete_one(self, query: dict) -> SimpleNamespace:
+        for idx, doc in enumerate(self.docs):
+            if self._matches(doc, query):
+                self.docs.pop(idx)
+                return SimpleNamespace(deleted_count=1)
+        return SimpleNamespace(deleted_count=0)
+
+    async def delete_many(self, query: dict) -> SimpleNamespace:
+        before = len(self.docs)
+        self.docs = [doc for doc in self.docs if not self._matches(doc, query)]
+        return SimpleNamespace(deleted_count=before - len(self.docs))
+
 
 class InMemoryDatabase:
     """Async in-memory MongoDB database substitute."""

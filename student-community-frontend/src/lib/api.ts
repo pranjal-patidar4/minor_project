@@ -530,6 +530,8 @@ export type StudyFile = {
   description: string;
   url?: string;
   author: string;
+  sourceType?: "college" | "community";
+  sourceName?: string;
   uploadedAt: string;
 };
 
@@ -537,6 +539,9 @@ export type AnnouncementItem = {
   id: number;
   title: string;
   tag: string;
+  sourceType?: "college" | "community";
+  sourceName?: string;
+  author?: string;
   time: string;
 };
 
@@ -545,6 +550,29 @@ export type CampusEvent = {
   title: string;
   date: string;
   location: string;
+  sourceType?: "college" | "community";
+  sourceName?: string;
+};
+
+export type UploadRequestItem = {
+  id: number;
+  requestType: "file" | "announcement";
+  targetType: "college" | "community";
+  targetName: string;
+  status: "pending" | "approved" | "rejected";
+  title: string;
+  subject?: string;
+  fileType?: string;
+  size?: string;
+  description?: string;
+  url?: string;
+  tag?: string;
+  requestedBy: string;
+  requestedByEmail: string;
+  createdAt: string;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
 };
 
 export type AdminOverview = {
@@ -555,11 +583,14 @@ export type AdminOverview = {
     announcements: number;
     events: number;
     files: number;
+    pendingRequests?: number;
   };
   users: AuthUser[];
   communities: Community[];
+  universities?: UniversityDetail[];
   announcements: AnnouncementItem[];
   events: CampusEvent[];
+  requests?: UploadRequestItem[];
 };
 
 export async function updateCurrentUser(payload: {
@@ -590,10 +621,18 @@ export async function createFile(payload: {
   size: string;
   description: string;
   url?: string;
+  sourceType?: "college" | "community";
+  sourceName?: string;
 }): Promise<StudyFile> {
   return apiFetch<StudyFile>("/files", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteFile(fileId: number): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>(`/files/${fileId}`, {
+    method: "DELETE",
   });
 }
 
@@ -609,6 +648,8 @@ export async function fetchAnnouncementsPage(): Promise<{
 export async function createAnnouncement(payload: {
   title: string;
   tag: string;
+  sourceType?: "college" | "community";
+  sourceName?: string;
 }): Promise<AnnouncementItem> {
   return apiFetch<AnnouncementItem>("/announcements", {
     method: "POST",
@@ -616,15 +657,82 @@ export async function createAnnouncement(payload: {
   });
 }
 
+export async function deleteAnnouncement(
+  announcementId: number
+): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>(`/announcements/${announcementId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function createEvent(payload: {
   title: string;
   date: string;
   location: string;
+  sourceType?: "college" | "community";
+  sourceName?: string;
 }): Promise<CampusEvent> {
   return apiFetch<CampusEvent>("/events", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function deleteEvent(eventId: number): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>(`/events/${eventId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchUploadRequests(
+  requestType: "all" | "file" | "announcement" = "all"
+): Promise<UploadRequestItem[]> {
+  const params = new URLSearchParams();
+  if (requestType !== "all") params.set("request_type", requestType);
+  const query = params.toString();
+  return apiFetch<UploadRequestItem[]>(`/requests${query ? `?${query}` : ""}`);
+}
+
+export async function submitUploadRequest(payload: {
+  requestType: "file" | "announcement";
+  targetType: "college" | "community";
+  targetName: string;
+  title: string;
+  subject?: string;
+  fileType?: string;
+  size?: string;
+  description?: string;
+  url?: string;
+  tag?: string;
+}): Promise<UploadRequestItem> {
+  return apiFetch<UploadRequestItem>("/requests", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function reviewUploadRequest(
+  requestId: number,
+  action: "approve" | "reject",
+  reviewNote = ""
+): Promise<{ request: UploadRequestItem; published: StudyFile | AnnouncementItem | null }> {
+  return apiFetch<{ request: UploadRequestItem; published: StudyFile | AnnouncementItem | null }>(
+    `/requests/${requestId}/review`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action, reviewNote }),
+    }
+  );
+}
+
+export async function cleanupFakeContent(): Promise<{
+  status: string;
+  removed: Record<string, number>;
+}> {
+  return apiFetch<{ status: string; removed: Record<string, number> }>(
+    "/admin/cleanup-fake-content",
+    { method: "POST" }
+  );
 }
 
 export async function fetchAdminOverview(): Promise<AdminOverview> {

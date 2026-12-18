@@ -3,10 +3,17 @@ import Sidebar from "../components/Sidebar";
 import {
   createAnnouncement,
   createEvent,
+  deleteAnnouncement,
+  deleteEvent,
   fetchAnnouncementsPage,
+  fetchCampus,
+  fetchCommunities,
+  fetchUploadRequests,
+  submitUploadRequest,
   type AnnouncementItem,
   type AuthUser,
   type CampusEvent,
+  type UploadRequestItem,
 } from "../lib/api";
 import "./Dashboard.css";
 import "./WorkspacePages.css";
@@ -32,48 +39,123 @@ function Announcements({
   currentUser,
   isGuest = false,
 }: AnnouncementsProps) {
+  const isAdmin = !isGuest && currentUser?.role === "admin";
+
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]);
+  const [myRequests, setMyRequests] = useState<UploadRequestItem[]>([]);
+  const [collegeNames, setCollegeNames] = useState<string[]>(["Acropolis Institute"]);
+  const [communityNames, setCommunityNames] = useState<string[]>(["Coding & Development"]);
   const [loading, setLoading] = useState(true);
+
+  const [targetType, setTargetType] = useState<"college" | "community">("college");
+  const [targetName, setTargetName] = useState("Acropolis Institute");
   const [title, setTitle] = useState("");
   const [tag, setTag] = useState("Campus Update");
   const [eventTitle, setEventTitle] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [eventLocation, setEventLocation] = useState("");
-  const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
 
   useEffect(() => {
+    let active = true;
+
     fetchAnnouncementsPage()
       .then((data) => {
+        if (!active) return;
         setAnnouncements(data.announcements);
         setEvents(data.events);
       })
       .catch(() => {
+        if (!active) return;
         setAnnouncements([]);
         setEvents([]);
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  const handlePublishAnnouncement = async (e: FormEvent<HTMLFormElement>) => {
+    fetchCampus()
+      .then((campus) => {
+        if (!active) return;
+        const names = campus.universities.map((u) => u.name).filter(Boolean);
+        if (names.length > 0) {
+          setCollegeNames(names);
+          setTargetName((prev) => (prev ? prev : names[0]));
+        }
+      })
+      .catch(() => undefined);
+
+    fetchCommunities()
+      .then((comms) => {
+        if (!active) return;
+        const names = comms.map((c) => c.name).filter(Boolean);
+        if (names.length > 0) {
+          setCommunityNames(names);
+        }
+      })
+      .catch(() => undefined);
+
+    if (!isGuest && currentUser) {
+      fetchUploadRequests("announcement")
+        .then((reqs) => {
+          if (active) setMyRequests(reqs);
+        })
+        .catch(() => {
+          if (active) setMyRequests([]);
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, isGuest]);
+
+  const targetOptions = targetType === "college" ? collegeNames : communityNames;
+
+  const handleTargetTypeChange = (nextType: "college" | "community") => {
+    setTargetType(nextType);
+    const list = nextType === "college" ? collegeNames : communityNames;
+    setTargetName(list[0] || "");
+  };
+
+  const handleAnnouncementSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isGuest || !currentUser) {
-      setNotice({ type: "error", text: "Please login to post an announcement." });
+      setNotice({ type: "error", text: "Please login to submit an announcement." });
       return;
     }
 
+    setNotice(null);
     try {
-      const created = await createAnnouncement({
-        title: title.trim(),
-        tag: tag.trim() || "Campus Update",
-      });
-      setAnnouncements((prev) => [created, ...prev]);
+      if (isAdmin) {
+        const created = await createAnnouncement({
+          title: title.trim(),
+          tag: tag.trim() || "Campus Update",
+          sourceType: targetType,
+          sourceName: targetName.trim(),
+        });
+        setAnnouncements((prev) => [created, ...prev]);
+        setNotice({ type: "success", text: `Announcement published under ${targetName}!` });
+      } else {
+        const createdReq = await submitUploadRequest({
+          requestType: "announcement",
+          targetType,
+          targetName: targetName.trim(),
+          title: title.trim(),
+          tag: tag.trim() || "Campus Update",
+        });
+        setMyRequests((prev) => [createdReq, ...prev]);
+        setNotice({
+          type: "info",
+          text: `Announcement request sent to ${targetName} (${targetType} admin). It will appear once approved.`,
+        });
+      }
       setTitle("");
-      setNotice({ type: "success", text: "Announcement published to MongoDB!" });
     } catch (err) {
       setNotice({
         type: "error",
-        text: err instanceof Error ? err.message : "Failed to publish.",
+        text: err instanceof Error ? err.message : "Failed to submit announcement.",
       });
     }
   };
@@ -81,7 +163,7 @@ function Announcements({
   const handleCreateEvent = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isGuest || !currentUser) {
-      setNotice({ type: "error", text: "Please login to add an upcoming event." });
+      setNotice({ type: "error", text: "Please login to schedule an event." });
       return;
     }
 
@@ -90,16 +172,44 @@ function Announcements({
         title: eventTitle.trim(),
         date: eventDate.trim(),
         location: eventLocation.trim(),
+        sourceType: targetType,
+        sourceName: targetName.trim(),
       });
       setEvents((prev) => [...prev, created]);
       setEventTitle("");
       setEventDate("");
       setEventLocation("");
-      setNotice({ type: "success", text: "Upcoming event added to MongoDB!" });
+      setNotice({ type: "success", text: "Event scheduled!" });
     } catch (err) {
       setNotice({
         type: "error",
         text: err instanceof Error ? err.message : "Failed to add event.",
+      });
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id: number) => {
+    try {
+      await deleteAnnouncement(id);
+      setAnnouncements((prev) => prev.filter((item) => item.id !== id));
+      setNotice({ type: "success", text: "Announcement removed." });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to delete announcement.",
+      });
+    }
+  };
+
+  const handleDeleteEvent = async (id: number) => {
+    try {
+      await deleteEvent(id);
+      setEvents((prev) => prev.filter((item) => item.id !== id));
+      setNotice({ type: "success", text: "Event removed." });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to delete event.",
       });
     }
   };
@@ -119,8 +229,11 @@ function Announcements({
       <main className="dashboard-main">
         <header className="dashboard-header">
           <div>
-            <h2>Announcements & Events</h2>
-            <p>Latest campus notices, deadlines, and workshops</p>
+            <h2>Announcements &amp; Events</h2>
+            <p>
+              Verified notices from Colleges &amp; Communities — students can request approval
+              from admins
+            </p>
           </div>
           <span className="wp-badge">
             {announcements.length} Announcements · {events.length} Events
@@ -129,11 +242,11 @@ function Announcements({
 
         <section className="wp-banner">
           <div>
-            <span className="wp-banner-tag">CAMPUS NOTICE BOARD</span>
-            <h1>Stay Updated With Everything On Campus</h1>
+            <span className="wp-banner-tag">VERIFIED NOTICE BOARD</span>
+            <h1>College &amp; Community Announcements</h1>
             <p>
-              Real-time announcements and upcoming college workshops synced with
-              MongoDB Atlas.
+              Official announcements published by Colleges and Communities. Other users can
+              submit announcement requests to College or Community admins.
             </p>
           </div>
         </section>
@@ -149,7 +262,12 @@ function Announcements({
               {loading ? (
                 <p>Loading announcements...</p>
               ) : announcements.length === 0 ? (
-                <p>No announcements yet.</p>
+                <p>
+                  No announcements published yet.{" "}
+                  {isAdmin
+                    ? "Publish an official College or Community announcement below."
+                    : "Submit an announcement request below for College or Community admin approval."}
+                </p>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "14px" }}>
                   {announcements.map((item) => (
@@ -163,8 +281,26 @@ function Announcements({
                       }}
                     >
                       <div className="wp-meta-row" style={{ marginBottom: "6px" }}>
-                        <span className="wp-badge">{item.tag}</span>
-                        <span>{item.time}</span>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          <span className="wp-badge">{item.tag}</span>
+                          {item.sourceName && (
+                            <span className="wp-badge">
+                              {item.sourceType === "community" ? "👥" : "🏫"} {item.sourceName}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <span>{item.time}</span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="wp-secondary-btn"
+                              onClick={() => handleDeleteAnnouncement(item.id)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <strong style={{ color: "var(--sc-text)", fontSize: "15px" }}>
                         {item.title}
@@ -176,11 +312,47 @@ function Announcements({
             </div>
 
             {!isGuest && currentUser && (
-              <form className="wp-form-card" onSubmit={handlePublishAnnouncement}>
+              <form className="wp-form-card" onSubmit={handleAnnouncementSubmit}>
                 <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
-                  Post Announcement
+                  {isAdmin
+                    ? "Publish College / Community Announcement"
+                    : "Request Announcement Approval"}
                 </h3>
                 <div className="wp-form-grid">
+                  <div>
+                    <label className="wp-label" htmlFor="ann-target-type">
+                      {isAdmin ? "Publish As" : "Send Request To"}
+                    </label>
+                    <select
+                      id="ann-target-type"
+                      className="wp-select"
+                      value={targetType}
+                      onChange={(e) =>
+                        handleTargetTypeChange(e.target.value as "college" | "community")
+                      }
+                    >
+                      <option value="college">College Admin</option>
+                      <option value="community">Community Admin</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="wp-label" htmlFor="ann-target-name">
+                      {targetType === "college" ? "Select College" : "Select Community"}
+                    </label>
+                    <select
+                      id="ann-target-name"
+                      className="wp-select"
+                      value={targetName}
+                      onChange={(e) => setTargetName(e.target.value)}
+                      required
+                    >
+                      {targetOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div>
                     <label className="wp-label" htmlFor="ann-title">Message</label>
                     <input
@@ -205,7 +377,7 @@ function Announcements({
                   </div>
                 </div>
                 <button type="submit" className="wp-primary-btn">
-                  Publish Announcement
+                  {isAdmin ? "Publish Announcement" : "Send Request to Admin"}
                 </button>
               </form>
             )}
@@ -230,11 +402,23 @@ function Announcements({
                         border: "1px solid var(--sc-border)",
                       }}
                     >
-                      <strong style={{ color: "var(--sc-text)", display: "block", marginBottom: "4px" }}>
-                        📅 {event.title}
-                      </strong>
+                      <div className="wp-meta-row" style={{ marginBottom: "4px" }}>
+                        <strong style={{ color: "var(--sc-text)" }}>
+                          📅 {event.title}
+                        </strong>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="wp-secondary-btn"
+                            onClick={() => handleDeleteEvent(event.id)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
                       <span style={{ fontSize: "13px", color: "var(--sc-text-soft)" }}>
                         {event.date} · {event.location}
+                        {event.sourceName ? ` · ${event.sourceName}` : ""}
                       </span>
                     </div>
                   ))}
@@ -242,9 +426,9 @@ function Announcements({
               )}
             </div>
 
-            {!isGuest && currentUser && (
+            {isAdmin && (
               <form className="wp-form-card" onSubmit={handleCreateEvent}>
-                <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>Add Event</h3>
+                <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>Add Official Event</h3>
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   <input
                     className="wp-input"
@@ -272,6 +456,39 @@ function Announcements({
                   </button>
                 </div>
               </form>
+            )}
+
+            {!isGuest && currentUser && myRequests.length > 0 && (
+              <div className="wp-card">
+                <h3>{isAdmin ? "Recent Announcement Requests" : "My Announcement Requests"}</h3>
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" }}>
+                  {myRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      style={{
+                        padding: "12px",
+                        borderRadius: "10px",
+                        background: "var(--sc-surface-alt)",
+                        border: "1px solid var(--sc-border)",
+                      }}
+                    >
+                      <div className="wp-meta-row" style={{ marginBottom: "4px" }}>
+                        <span className="wp-badge">
+                          {req.targetType === "community" ? "👥" : "🏫"} {req.targetName}
+                        </span>
+                        <span className="wp-badge">{req.status.toUpperCase()}</span>
+                      </div>
+                      <strong style={{ color: "var(--sc-text)", fontSize: "13px" }}>
+                        {req.title}
+                      </strong>
+                      <p style={{ margin: "4px 0 0", fontSize: "12px" }}>
+                        {req.tag} · {req.createdAt}
+                        {req.reviewNote ? ` · Note: ${req.reviewNote}` : ""}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </section>
         </div>

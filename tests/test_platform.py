@@ -124,9 +124,91 @@ def test_students_and_chat_endpoints(client, fake_db) -> None:
     assert sent.json()["messages"][0]["text"] == "Hello from test"
 
 
-def test_files_announcements_admin_and_profile_settings(client) -> None:
+def test_files_announcements_admin_and_profile_settings(client, fake_db) -> None:
     headers = _auth_headers(client)
 
+    # Regular member cannot upload files or publish announcements directly
+    blocked_file = client.post(
+        "/files",
+        headers=headers,
+        json={"title": "DBMS Notes", "subject": "Computer Science"},
+    )
+    assert blocked_file.status_code == 403
+
+    blocked_ann = client.post(
+        "/announcements",
+        headers=headers,
+        json={"title": "Semester Exams Next Month", "tag": "Exam"},
+    )
+    assert blocked_ann.status_code == 403
+
+    # Regular member submits approval requests to College / Community admins
+    file_req = client.post(
+        "/requests",
+        headers=headers,
+        json={
+            "requestType": "file",
+            "targetType": "community",
+            "targetName": "Coding & Development",
+            "title": "Requested DSA Sheet",
+            "subject": "Algorithms",
+            "fileType": "PDF",
+            "size": "1.0 MB",
+            "description": "Practice problems",
+        },
+    )
+    assert file_req.status_code == 201
+    assert file_req.json()["status"] == "pending"
+
+    ann_req = client.post(
+        "/requests",
+        headers=headers,
+        json={
+            "requestType": "announcement",
+            "targetType": "college",
+            "targetName": "Acropolis Institute",
+            "title": "Requested Coding Meetup",
+            "tag": "Club",
+        },
+    )
+    assert ann_req.status_code == 201
+
+    # Promote user to admin to publish directly & review requests
+    overview = client.get("/admin/overview")
+    assert overview.status_code == 200
+    assert overview.json()["counts"]["users"] == 1
+    assert overview.json()["counts"]["pendingRequests"] == 2
+    assert "hashed_password" not in overview.json()["users"][0]
+
+    user_id = overview.json()["users"][0]["id"]
+    role_resp = client.patch(
+        f"/admin/users/{user_id}/role",
+        headers=headers,
+        json={"role": "admin"},
+    )
+    assert role_resp.status_code == 200
+    assert role_resp.json()["role"] == "admin"
+
+    # Admin approves file request -> published to /files
+    approved = client.post(
+        f"/requests/{file_req.json()['id']}/review",
+        headers=headers,
+        json={"action": "approve"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["request"]["status"] == "approved"
+    assert approved.json()["published"]["sourceName"] == "Coding & Development"
+
+    # Admin rejects announcement request -> not published
+    rejected = client.post(
+        f"/requests/{ann_req.json()['id']}/review",
+        headers=headers,
+        json={"action": "reject", "reviewNote": "Duplicate"},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["request"]["status"] == "rejected"
+
+    # Admin publishes directly on behalf of a College
     created_file = client.post(
         "/files",
         headers=headers,
@@ -136,10 +218,13 @@ def test_files_announcements_admin_and_profile_settings(client) -> None:
             "fileType": "PDF",
             "size": "1.2 MB",
             "description": "Unit 1 to 5 summary",
+            "sourceType": "college",
+            "sourceName": "Acropolis Institute",
         },
     )
     assert created_file.status_code == 201
     assert created_file.json()["title"] == "DBMS Notes"
+    assert created_file.json()["sourceName"] == "Acropolis Institute"
 
     files_list = client.get("/files?search=DBMS")
     assert files_list.status_code == 200
@@ -148,14 +233,25 @@ def test_files_announcements_admin_and_profile_settings(client) -> None:
     ann = client.post(
         "/announcements",
         headers=headers,
-        json={"title": "Semester Exams Next Month", "tag": "Exam"},
+        json={
+            "title": "Semester Exams Next Month",
+            "tag": "Exam",
+            "sourceType": "college",
+            "sourceName": "Acropolis Institute",
+        },
     )
     assert ann.status_code == 201
 
     evt = client.post(
         "/events",
         headers=headers,
-        json={"title": "Hackathon Kickoff", "date": "Jan 5, 2027", "location": "Auditorium"},
+        json={
+            "title": "Hackathon Kickoff",
+            "date": "Jan 5, 2027",
+            "location": "Auditorium",
+            "sourceType": "community",
+            "sourceName": "Coding & Development",
+        },
     )
     assert evt.status_code == 201
 
@@ -163,6 +259,12 @@ def test_files_announcements_admin_and_profile_settings(client) -> None:
     assert ann_page.status_code == 200
     assert len(ann_page.json()["announcements"]) == 1
     assert len(ann_page.json()["events"]) == 1
+
+    # Admin can clean up legacy fake items
+    fake_db["files"].docs.append({"id": 99, "title": "DBMS & OS Viva Question Bank"})
+    cleaned = client.post("/admin/cleanup-fake-content", headers=headers)
+    assert cleaned.status_code == 200
+    assert cleaned.json()["removed"]["files"] == 1
 
     updated_me = client.patch(
         "/auth/me",
@@ -178,27 +280,14 @@ def test_files_announcements_admin_and_profile_settings(client) -> None:
     assert updated_me.status_code == 200
     assert updated_me.json()["college"] == "Acropolis Institute"
 
-    overview = client.get("/admin/overview")
-    assert overview.status_code == 200
-    assert overview.json()["counts"]["users"] == 1
-    assert overview.json()["counts"]["files"] == 1
-    assert "hashed_password" not in overview.json()["users"][0]
-
-    user_id = overview.json()["users"][0]["id"]
-    role_resp = client.patch(
-        f"/admin/users/{user_id}/role",
-        headers=headers,
-        json={"role": "admin"},
-    )
-    assert role_resp.status_code == 200
-    assert role_resp.json()["role"] == "admin"
-
 
 def test_seed_presentation_demo_data_is_idempotent(client) -> None:
     first = client.post("/admin/seed-demo")
     assert first.status_code == 200
     assert first.json()["status"] == "ok"
     assert first.json()["totals"]["students"] >= 4
+    assert first.json()["totals"].get("files", 0) == 0
+    assert first.json()["totals"].get("announcements", 0) == 0
 
     second = client.post("/admin/seed-demo")
     assert second.status_code == 200
@@ -368,18 +457,21 @@ def test_dashboard_matches_communities_chats_files_and_announcements(client, fak
     client.post(f"/chats/{tester_conv.json()['id']}/messages", headers=headers, json={"text": "Hello 1"})
     client.post(f"/chats/{tester_conv.json()['id']}/messages", headers=headers, json={"text": "Hello 2"})
 
+    # Promote tester to admin so they can publish notes & announcements
+    fake_db["users"].docs[0]["role"] = "admin"
+
     # Files, students & announcements
     client.post(
         "/students",
         json={"name": "Riya", "college": "Acropolis Institute", "department": "CS", "year": "2nd Year", "skills": ["Python"]},
     )
-    client.post(
+    assert client.post(
         "/files",
         headers=headers,
         json={"title": "Notes 1", "subject": "CS", "fileType": "PDF", "size": "1 MB", "description": "d"},
-    )
-    client.post("/announcements", headers=headers, json={"title": "First", "tag": "Notice"})
-    client.post("/announcements", headers=headers, json={"title": "Second", "tag": "Notice"})
+    ).status_code == 201
+    assert client.post("/announcements", headers=headers, json={"title": "First", "tag": "Notice"}).status_code == 201
+    assert client.post("/announcements", headers=headers, json={"title": "Second", "tag": "Notice"}).status_code == 201
 
     dash = client.get("/dashboard", headers=headers).json()
     comms = client.get("/communities", headers=headers).json()

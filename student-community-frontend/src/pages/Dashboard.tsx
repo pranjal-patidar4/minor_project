@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import Sidebar from "../components/Sidebar";
 import {
   fetchDashboard,
-  seedPresentationDemoData,
   type AuthUser,
   type DashboardData,
 } from "../lib/api";
@@ -39,8 +38,6 @@ function Dashboard({
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loadError, setLoadError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [seeding, setSeeding] = useState(false);
-  const [demoNotice, setDemoNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -62,25 +59,6 @@ function Dashboard({
       active = false;
     };
   }, [currentUser?.email, isGuest]);
-
-  const handleLoadDemoData = async () => {
-    setSeeding(true);
-    setDemoNotice("");
-    try {
-      const result = await seedPresentationDemoData();
-      const latest = await fetchDashboard();
-      setDashboard(latest);
-      setDemoNotice(
-        `Presentation demo data loaded in MongoDB Atlas (${result.totals.students ?? 0} students, ${result.totals.communities ?? 0} communities, ${result.totals.files ?? 0} files, ${result.totals.announcements ?? 0} announcements, ${result.totals.events ?? 0} events).`
-      );
-    } catch (err) {
-      setDemoNotice(
-        err instanceof Error ? err.message : "Could not load demo data."
-      );
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const displayName =
     currentUser?.full_name ||
@@ -157,48 +135,12 @@ function Dashboard({
             <p>
               Connect with your campus, share knowledge and grow together.
             </p>
-            <button
-              type="button"
-              onClick={handleLoadDemoData}
-              disabled={seeding}
-              style={{
-                marginTop: "14px",
-                padding: "10px 18px",
-                borderRadius: "10px",
-                border: "none",
-                background: "#ffffff",
-                color: "#5b32b4",
-                fontWeight: 700,
-                fontSize: "13px",
-                cursor: seeding ? "not-allowed" : "pointer",
-              }}
-            >
-              {seeding ? "Loading MongoDB Demo Data..." : "Load Presentation Demo Data"}
-            </button>
           </div>
 
           <div className="welcome-decoration">
             <div className="decoration-circle">SC</div>
           </div>
         </section>
-
-        {demoNotice && (
-          <div
-            role="status"
-            style={{
-              marginBottom: "18px",
-              padding: "12px 16px",
-              borderRadius: "12px",
-              background: "var(--sc-success-bg)",
-              border: "1px solid var(--sc-success-border)",
-              color: "var(--sc-success-text)",
-              fontSize: "13px",
-              fontWeight: 600,
-            }}
-          >
-            {demoNotice}
-          </div>
-        )}
 
         {loadError && (
           <div

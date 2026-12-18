@@ -34,6 +34,7 @@ async def _ensure_indexes(database: AsyncDatabase | InMemoryDatabase) -> None:
         database["universities"].create_index("id", unique=True),
         database["conversations"].create_index("id", unique=True),
         database["files"].create_index("id", unique=True),
+        database["upload_requests"].create_index("id", unique=True),
     )
 
 

@@ -17,6 +17,8 @@ from app.schemas.platform import (
     CreateFileRequest,
     CreateReplyRequest,
     CreateStudentRequest,
+    CreateUploadRequest,
+    ReviewUploadRequest,
     SendMessageRequest,
     UpdateUserRoleRequest,
 )
@@ -649,29 +651,59 @@ async def list_files(
     return results
 
 
-@router.post("/files", status_code=status.HTTP_201_CREATED, summary="Share a new study file or note")
+def _require_admin(current_user: UserResponse, detail: str) -> None:
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
+
+
+@router.post("/files", status_code=status.HTTP_201_CREATED, summary="Share a new study file or note (College/Community Admin)")
 async def create_file(
     payload: CreateFileRequest,
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
+    _require_admin(
+        current_user,
+        "Only college or community admins can upload files directly. Please submit a file upload request instead.",
+    )
     files = db["files"]
     existing = await files.find({}, {"_id": 0}).sort("id", 1).to_list(200)
     next_id = max((int(f.get("id", 0)) for f in existing), default=0) + 1
+    source_name = payload.sourceName.strip() or current_user.college or (
+        "College Admin" if payload.sourceType == "college" else "Community Admin"
+    )
     doc = {
         "id": next_id,
         "title": payload.title.strip(),
         "subject": payload.subject.strip(),
         "fileType": payload.fileType.strip().upper() or "PDF",
         "size": payload.size.strip() or "1.0 MB",
-        "description": payload.description.strip() or "Shared by campus member.",
+        "description": payload.description.strip() or f"Published by {source_name}.",
         "url": payload.url.strip(),
         "author": current_user.full_name or current_user.username,
-        "uploadedAt": "Just now",
+        "sourceType": payload.sourceType,
+        "sourceName": source_name,
+        "uploadedAt": datetime.now(timezone.utc).strftime("%b %d, %Y"),
     }
     await files.insert_one(doc)
     doc.pop("_id", None)
     return doc
+
+
+@router.delete("/files/{file_id}", summary="Delete a study file or note (Admin only)")
+async def delete_file(
+    file_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, str]:
+    _require_admin(current_user, "Only admins can delete files.")
+    result = await db["files"].delete_one({"id": file_id})
+    if getattr(result, "deleted_count", 0) == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+    return {"status": "deleted"}
 
 
 @router.get("/announcements", summary="List campus announcements and upcoming events")
@@ -684,49 +716,238 @@ async def list_announcements(db=Depends(get_database)) -> dict[str, Any]:
 @router.post(
     "/announcements",
     status_code=status.HTTP_201_CREATED,
-    summary="Publish a new campus announcement",
+    summary="Publish a new campus announcement (College/Community Admin)",
 )
 async def create_announcement(
     payload: CreateAnnouncementRequest,
-    _current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
+    _require_admin(
+        current_user,
+        "Only college or community admins can publish announcements directly. Please submit an announcement request instead.",
+    )
     announcements = db["announcements"]
     existing = await announcements.find({}, {"_id": 0}).sort("id", 1).to_list(200)
     next_id = max((int(a.get("id", 0)) for a in existing), default=0) + 1
+    source_name = payload.sourceName.strip() or current_user.college or (
+        "College Admin" if payload.sourceType == "college" else "Community Admin"
+    )
     doc = {
         "id": next_id,
         "title": payload.title.strip(),
         "tag": payload.tag.strip() or "Campus Update",
-        "time": "Just now",
+        "sourceType": payload.sourceType,
+        "sourceName": source_name,
+        "author": current_user.full_name or current_user.username,
+        "time": datetime.now(timezone.utc).strftime("%b %d, %Y"),
     }
     await announcements.insert_one(doc)
     doc.pop("_id", None)
     return doc
 
 
+@router.delete("/announcements/{announcement_id}", summary="Delete an announcement (Admin only)")
+async def delete_announcement(
+    announcement_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, str]:
+    _require_admin(current_user, "Only admins can delete announcements.")
+    result = await db["announcements"].delete_one({"id": announcement_id})
+    if getattr(result, "deleted_count", 0) == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Announcement not found.")
+    return {"status": "deleted"}
+
+
 @router.post(
     "/events",
     status_code=status.HTTP_201_CREATED,
-    summary="Create an upcoming campus event",
+    summary="Create an upcoming campus event (College/Community Admin)",
 )
 async def create_event(
     payload: CreateEventRequest,
-    _current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
+    _require_admin(
+        current_user,
+        "Only college or community admins can schedule events directly.",
+    )
     events = db["events"]
     existing = await events.find({}, {"_id": 0}).sort("id", 1).to_list(200)
     next_id = max((int(e.get("id", 0)) for e in existing), default=0) + 1
+    source_name = payload.sourceName.strip() or current_user.college or (
+        "College Admin" if payload.sourceType == "college" else "Community Admin"
+    )
     doc = {
         "id": next_id,
         "title": payload.title.strip(),
         "date": payload.date.strip(),
         "location": payload.location.strip(),
+        "sourceType": payload.sourceType,
+        "sourceName": source_name,
     }
     await events.insert_one(doc)
     doc.pop("_id", None)
     return doc
+
+
+@router.delete("/events/{event_id}", summary="Delete an event (Admin only)")
+async def delete_event(
+    event_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, str]:
+    _require_admin(current_user, "Only admins can delete events.")
+    result = await db["events"].delete_one({"id": event_id})
+    if getattr(result, "deleted_count", 0) == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
+    return {"status": "deleted"}
+
+
+@router.get("/requests", summary="List file and announcement upload requests")
+async def list_upload_requests(
+    request_type: str = Query(default="all"),
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> list[dict[str, Any]]:
+    query: dict[str, Any] = {}
+    if current_user.role != "admin":
+        query["requestedByEmail"] = current_user.email
+    if request_type in ("file", "announcement"):
+        query["requestType"] = request_type
+
+    return (
+        await db["upload_requests"]
+        .find(query, {"_id": 0})
+        .sort("id", -1)
+        .to_list(200)
+    )
+
+
+@router.post(
+    "/requests",
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit a file or announcement request to College or Community admins",
+)
+async def create_upload_request(
+    payload: CreateUploadRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    requests_col = db["upload_requests"]
+    existing = await requests_col.find({}, {"_id": 0}).sort("id", 1).to_list(300)
+    next_id = max((int(r.get("id", 0)) for r in existing), default=0) + 1
+
+    target_name = payload.targetName.strip()
+    if payload.requestType == "file" and not payload.subject.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Subject is required for file upload requests.",
+        )
+
+    doc = {
+        "id": next_id,
+        "requestType": payload.requestType,
+        "targetType": payload.targetType,
+        "targetName": target_name,
+        "status": "pending",
+        "title": payload.title.strip(),
+        "subject": payload.subject.strip(),
+        "fileType": payload.fileType.strip().upper() or "PDF",
+        "size": payload.size.strip() or "1.0 MB",
+        "description": payload.description.strip(),
+        "url": payload.url.strip(),
+        "tag": payload.tag.strip() or "Campus Update",
+        "requestedBy": current_user.full_name or current_user.username,
+        "requestedByEmail": current_user.email,
+        "createdAt": datetime.now(timezone.utc).strftime("%b %d, %Y %I:%M %p"),
+        "reviewedBy": None,
+        "reviewedAt": None,
+        "reviewNote": None,
+    }
+    await requests_col.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.post(
+    "/requests/{request_id}/review",
+    summary="Approve or reject a pending file/announcement request (Admin only)",
+)
+async def review_upload_request(
+    request_id: int,
+    payload: ReviewUploadRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    _require_admin(current_user, "Only college or community admins can review requests.")
+    requests_col = db["upload_requests"]
+    req_doc = await requests_col.find_one({"id": request_id})
+    if req_doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found.")
+    if req_doc.get("status") != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Request has already been {req_doc.get('status')}.",
+        )
+
+    now_str = datetime.now(timezone.utc).strftime("%b %d, %Y %I:%M %p")
+    reviewer = current_user.full_name or current_user.username
+    published_item: dict[str, Any] | None = None
+
+    if payload.action == "approve":
+        if req_doc.get("requestType") == "file":
+            files_col = db["files"]
+            existing_files = await files_col.find({}, {"_id": 0}).sort("id", 1).to_list(200)
+            next_file_id = max((int(f.get("id", 0)) for f in existing_files), default=0) + 1
+            published_item = {
+                "id": next_file_id,
+                "title": req_doc["title"],
+                "subject": req_doc.get("subject") or "General",
+                "fileType": req_doc.get("fileType") or "PDF",
+                "size": req_doc.get("size") or "1.0 MB",
+                "description": req_doc.get("description") or f"Approved by {req_doc['targetName']}.",
+                "url": req_doc.get("url") or "",
+                "author": f"{req_doc['requestedBy']} (via {req_doc['targetName']})",
+                "sourceType": req_doc["targetType"],
+                "sourceName": req_doc["targetName"],
+                "uploadedAt": datetime.now(timezone.utc).strftime("%b %d, %Y"),
+            }
+            await files_col.insert_one(dict(published_item))
+        else:
+            ann_col = db["announcements"]
+            existing_anns = await ann_col.find({}, {"_id": 0}).sort("id", 1).to_list(200)
+            next_ann_id = max((int(a.get("id", 0)) for a in existing_anns), default=0) + 1
+            published_item = {
+                "id": next_ann_id,
+                "title": req_doc["title"],
+                "tag": req_doc.get("tag") or "Campus Update",
+                "sourceType": req_doc["targetType"],
+                "sourceName": req_doc["targetName"],
+                "author": f"{req_doc['requestedBy']} (via {req_doc['targetName']})",
+                "time": datetime.now(timezone.utc).strftime("%b %d, %Y"),
+            }
+            await ann_col.insert_one(dict(published_item))
+
+        new_status = "approved"
+    else:
+        new_status = "rejected"
+
+    await requests_col.update_one(
+        {"id": request_id},
+        {
+            "$set": {
+                "status": new_status,
+                "reviewedBy": reviewer,
+                "reviewedAt": now_str,
+                "reviewNote": payload.reviewNote.strip() or None,
+            }
+        },
+    )
+    updated_request = await requests_col.find_one({"id": request_id}, {"_id": 0})
+    return {"request": updated_request, "published": published_item}
 
 
 @router.get("/admin/overview", summary="Get admin and teacher management overview")
@@ -734,10 +955,13 @@ async def get_admin_overview(db=Depends(get_database)) -> dict[str, Any]:
     users_docs = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
     users = [UserResponse.from_mongo(doc).model_dump() for doc in users_docs]
     communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
+    universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     announcements = await db["announcements"].find({}, {"_id": 0}).sort("id", -1).to_list(50)
     events = await db["events"].find({}, {"_id": 0}).sort("id", 1).to_list(50)
+    requests_list = await db["upload_requests"].find({}, {"_id": 0}).sort("id", -1).to_list(100)
     files_count = await db["files"].count_documents({})
     students_count = await db["students"].count_documents({})
+    pending_requests = sum(1 for r in requests_list if r.get("status") == "pending")
 
     return {
         "counts": {
@@ -747,11 +971,14 @@ async def get_admin_overview(db=Depends(get_database)) -> dict[str, Any]:
             "announcements": len(announcements),
             "events": len(events),
             "files": files_count,
+            "pendingRequests": pending_requests,
         },
         "users": users,
         "communities": communities,
+        "universities": universities,
         "announcements": announcements,
         "events": events,
+        "requests": requests_list,
     }
 
 
@@ -944,59 +1171,40 @@ _DEMO_SEED_DATA: dict[str, list[dict[str, Any]]] = {
             ],
         },
     ],
+}
+
+
+_LEGACY_FAKE_TITLES = {
     "files": [
-        {
-            "id": 5,
-            "title": "Minor Project Presentation Deck (FastAPI + MongoDB)",
-            "subject": "Minor Project",
-            "fileType": "PPT",
-            "size": "4.1 MB",
-            "description": "Complete MongoDB Atlas, FastAPI REST API, and JWT authentication project architecture slides.",
-            "url": "https://github.com/pranjal-patidar4/minor_project",
-            "author": "Aarav Sharma",
-            "uploadedAt": "Today",
-        },
-        {
-            "id": 6,
-            "title": "DBMS & OS Viva Question Bank",
-            "subject": "Computer Science",
-            "fileType": "PDF",
-            "size": "2.9 MB",
-            "description": "Solved Operating Systems, DBMS, and Computer Networks viva questions for final year students.",
-            "url": "https://github.com/pranjal-patidar4/minor_project",
-            "author": "Karan Mehta",
-            "uploadedAt": "Yesterday",
-        },
+        "Minor Project Presentation Deck (FastAPI + MongoDB)",
+        "DBMS & OS Viva Question Bank",
     ],
     "announcements": [
-        {
-            "id": 3,
-            "title": "Minor Project Live Demo & Viva Presentations begin this week in CS Seminar Hall.",
-            "tag": "Minor Project",
-            "time": "Today",
-        },
-        {
-            "id": 4,
-            "title": "Mock Technical Interviews & Resume Review sessions open for 3rd and 4th year students.",
-            "tag": "Placements",
-            "time": "Yesterday",
-        },
+        "Minor Project Live Demo & Viva Presentations begin this week in CS Seminar Hall.",
+        "Mock Technical Interviews & Resume Review sessions open for 3rd and 4th year students.",
     ],
     "events": [
-        {
-            "id": 3,
-            "title": "Minor Project Live Showcase & Jury Review",
-            "date": "Dec 22, 2026",
-            "location": "Main Seminar Hall",
-        },
-        {
-            "id": 4,
-            "title": "Mock Interview & Coding Sprint",
-            "date": "Dec 27, 2026",
-            "location": "Placement Cell",
-        },
+        "Minor Project Live Showcase & Jury Review",
+        "Mock Interview & Coding Sprint",
     ],
 }
+
+
+@router.post("/admin/cleanup-fake-content", summary="Remove legacy fake demo files, announcements, and events (Admin only)")
+async def cleanup_fake_content(
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    _require_admin(current_user, "Only admins can remove fake demo content.")
+    removed: dict[str, int] = {}
+    for collection_name, titles in _LEGACY_FAKE_TITLES.items():
+        col = db[collection_name]
+        count = 0
+        for title in titles:
+            res = await col.delete_many({"title": title})
+            count += getattr(res, "deleted_count", 0)
+        removed[collection_name] = count
+    return {"status": "ok", "removed": removed}
 
 
 @router.post("/admin/seed-demo", summary="Insert presentation dummy data into MongoDB")

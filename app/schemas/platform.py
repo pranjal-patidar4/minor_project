@@ -36,17 +36,41 @@ class CreateFileRequest(BaseModel):
     size: str = Field(default="1.0 MB", min_length=1, max_length=24)
     description: str = Field(default="", max_length=500)
     url: str = Field(default="", max_length=300)
+    sourceType: Literal["college", "community"] = "college"
+    sourceName: str = Field(default="", max_length=120)
 
 
 class CreateAnnouncementRequest(BaseModel):
     title: str = Field(..., min_length=3, max_length=200)
     tag: str = Field(default="Campus Update", min_length=1, max_length=40)
+    sourceType: Literal["college", "community"] = "college"
+    sourceName: str = Field(default="", max_length=120)
 
 
 class CreateEventRequest(BaseModel):
     title: str = Field(..., min_length=3, max_length=160)
     date: str = Field(..., min_length=2, max_length=60)
     location: str = Field(..., min_length=2, max_length=100)
+    sourceType: Literal["college", "community"] = "college"
+    sourceName: str = Field(default="", max_length=120)
+
+
+class CreateUploadRequest(BaseModel):
+    requestType: Literal["file", "announcement"]
+    targetType: Literal["college", "community"]
+    targetName: str = Field(..., min_length=2, max_length=120)
+    title: str = Field(..., min_length=2, max_length=200)
+    subject: str = Field(default="", max_length=80)
+    fileType: str = Field(default="PDF", max_length=16)
+    size: str = Field(default="1.0 MB", max_length=24)
+    description: str = Field(default="", max_length=500)
+    url: str = Field(default="", max_length=300)
+    tag: str = Field(default="Campus Update", max_length=40)
+
+
+class ReviewUploadRequest(BaseModel):
+    action: Literal["approve", "reject"]
+    reviewNote: str = Field(default="", max_length=300)
 
 
 class UpdateUserRoleRequest(BaseModel):
