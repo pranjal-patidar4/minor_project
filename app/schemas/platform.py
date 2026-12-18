@@ -25,8 +25,24 @@ class AddGroupMembersRequest(BaseModel):
     participantEmails: list[str] = Field(..., min_length=1)
 
 
+class ChatAttachment(BaseModel):
+    blobId: str = Field(..., min_length=4, max_length=80)
+    fileName: str = Field(..., min_length=1, max_length=200)
+    contentType: str = Field(default="application/octet-stream", max_length=120)
+    fileType: str = Field(default="FILE", max_length=20)
+    size: str = Field(default="0 KB", max_length=24)
+    url: str = Field(..., min_length=1, max_length=300)
+
+
 class SendMessageRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=2000)
+    text: str = Field(default="", max_length=2000)
+    attachment: ChatAttachment | None = None
+
+
+class UploadBlobRequest(BaseModel):
+    fileName: str = Field(..., min_length=1, max_length=200)
+    contentType: str = Field(default="application/octet-stream", max_length=120)
+    dataBase64: str = Field(..., min_length=1)
 
 
 class CreateFileRequest(BaseModel):

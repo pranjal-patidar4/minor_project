@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import AdminManagerBox from "../components/AdminManagerBox";
+import FileAttachmentPicker from "../components/FileAttachmentPicker";
 import Sidebar from "../components/Sidebar";
 import {
   canManageTarget,
@@ -10,8 +11,10 @@ import {
   fetchFiles,
   fetchUniversitiesWithStudents,
   fetchUploadRequests,
+  resolveApiUrl,
   submitUploadRequest,
   toggleJoinUniversity,
+  uploadDeviceFile,
   type AnnouncementItem,
   type AuthUser,
   type Student,
@@ -78,6 +81,7 @@ function Universities({
   const [fileSize, setFileSize] = useState("1.5 MB");
   const [fileUrl, setFileUrl] = useState("");
   const [fileDesc, setFileDesc] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
@@ -273,14 +277,25 @@ function Universities({
     setSubmitting(true);
     setNotice(null);
     try {
+      let resolvedUrl = fileUrl.trim();
+      let resolvedType = fileFormat;
+      let resolvedSize = fileSize.trim() || "1.0 MB";
+
+      if (selectedFile) {
+        const uploaded = await uploadDeviceFile(selectedFile);
+        resolvedUrl = uploaded.url;
+        resolvedType = fileFormat || uploaded.fileType;
+        resolvedSize = uploaded.size;
+      }
+
       if (isAdmin) {
         const created = await createFile({
           title: fileTitle.trim(),
           subject: fileSubject.trim() || "General",
-          fileType: fileFormat,
-          size: fileSize.trim() || "1.0 MB",
+          fileType: resolvedType,
+          size: resolvedSize,
           description: fileDesc.trim(),
-          url: fileUrl.trim(),
+          url: resolvedUrl,
           sourceType: "college",
           sourceName: selectedUniversity.name,
         });
@@ -296,10 +311,10 @@ function Universities({
           targetName: selectedUniversity.name,
           title: fileTitle.trim(),
           subject: fileSubject.trim() || "General",
-          fileType: fileFormat,
-          size: fileSize.trim() || "1.0 MB",
+          fileType: resolvedType,
+          size: resolvedSize,
           description: fileDesc.trim(),
-          url: fileUrl.trim(),
+          url: resolvedUrl,
         });
         window.dispatchEvent(new Event("requests-updated"));
         setNotice({
@@ -310,6 +325,7 @@ function Universities({
       setFileTitle("");
       setFileUrl("");
       setFileDesc("");
+      setSelectedFile(null);
       setActiveForm("none");
     } catch (err) {
       setNotice({
@@ -628,7 +644,12 @@ function Universities({
                   <option value="PDF">PDF</option>
                   <option value="DOCX">DOCX</option>
                   <option value="PPT">PPT</option>
+                  <option value="IMAGE">IMAGE</option>
+                  <option value="TXT">TXT</option>
+                  <option value="CSV">CSV</option>
+                  <option value="ZIP">ZIP</option>
                   <option value="LINK">LINK</option>
+                  <option value="FILE">FILE</option>
                 </select>
               </div>
               <div>
@@ -641,8 +662,17 @@ function Universities({
                 />
               </div>
             </div>
+            <FileAttachmentPicker
+              selectedFile={selectedFile}
+              onSelectFile={setSelectedFile}
+              onAutoFill={(meta) => {
+                if (!fileTitle.trim()) setFileTitle(meta.title);
+                setFileFormat(meta.fileType);
+                setFileSize(meta.size);
+              }}
+            />
             <div style={{ marginBottom: "12px" }}>
-              <label className="wp-label" htmlFor="col-file-url">Resource Link (optional)</label>
+              <label className="wp-label" htmlFor="col-file-url">Resource Link (optional if file attached)</label>
               <input
                 id="col-file-url"
                 className="wp-input"
@@ -862,9 +892,30 @@ function Universities({
                           <strong style={{ color: "var(--sc-text)", fontSize: "14px", display: "block" }}>
                             {file.title}
                           </strong>
-                          <small style={{ color: "var(--sc-text-soft)" }}>
+                          <small style={{ color: "var(--sc-text-soft)", display: "block", marginBottom: file.url ? "8px" : 0 }}>
                             {file.subject} · By {file.author}
                           </small>
+                          {file.url && (
+                            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                              <a
+                                href={resolveApiUrl(file.url)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="wp-secondary-btn"
+                                style={{ textDecoration: "none", fontSize: "12px" }}
+                              >
+                                Open →
+                              </a>
+                              <a
+                                href={resolveApiUrl(file.url, true)}
+                                download={file.title}
+                                className="wp-secondary-btn"
+                                style={{ textDecoration: "none", fontSize: "12px" }}
+                              >
+                                ↓ Download
+                              </a>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

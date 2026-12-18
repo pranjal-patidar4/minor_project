@@ -4,6 +4,7 @@ import {
   canManageTarget,
   fetchUploadRequests,
   isAnyAdmin,
+  resolveApiUrl,
   reviewUploadRequest,
   type AuthUser,
   type UploadRequestItem,
@@ -326,17 +327,25 @@ function Notifications({
                 </p>
 
                 {req.url && (
-                  <p style={{ marginBottom: "10px", fontSize: "13px" }}>
-                    Link:{" "}
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
                     <a
-                      href={req.url}
+                      href={resolveApiUrl(req.url)}
                       target="_blank"
                       rel="noreferrer"
-                      style={{ color: "var(--sc-accent-text)" }}
+                      className="wp-secondary-btn"
+                      style={{ textDecoration: "none", fontSize: "12px" }}
                     >
-                      {req.url}
+                      Open Attachment →
                     </a>
-                  </p>
+                    <a
+                      href={resolveApiUrl(req.url, true)}
+                      download={req.title}
+                      className="wp-secondary-btn"
+                      style={{ textDecoration: "none", fontSize: "12px" }}
+                    >
+                      ↓ Download File
+                    </a>
+                  </div>
                 )}
 
                 {req.status !== "pending" && req.reviewedBy && (

@@ -174,6 +174,15 @@ export type Community = {
   }[];
 };
 
+export type ChatAttachment = {
+  blobId: string;
+  fileName: string;
+  contentType: string;
+  fileType: string;
+  size: string;
+  url: string;
+};
+
 export type ChatMessage = {
   id: number;
   text: string;
@@ -181,6 +190,7 @@ export type ChatMessage = {
   sent: boolean;
   sender?: string;
   senderEmail?: string | null;
+  attachment?: ChatAttachment | null;
 };
 
 export type ChatMember = {
@@ -559,11 +569,94 @@ export async function addGroupMembers(
 
 export async function sendChatMessage(
   conversationId: number,
-  text: string
+  text: string,
+  attachment?: ChatAttachment | null
 ): Promise<Conversation> {
   return apiFetch<Conversation>(`/chats/${conversationId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ text }),
+    timeoutMs: 30000,
+    body: JSON.stringify({ text, ...(attachment ? { attachment } : {}) }),
+  });
+}
+
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+export type UploadedFileBlob = {
+  blobId: string;
+  fileName: string;
+  contentType: string;
+  fileType: string;
+  size: string;
+  sizeBytes: number;
+  url: string;
+};
+
+export function resolveApiUrl(url?: string, download = false): string {
+  if (!url) return "";
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  const isInternalBlob = trimmed.startsWith("/files/blob/");
+  const resolved = trimmed.startsWith("/") ? `${API_BASE_URL}${trimmed}` : trimmed;
+  if (download && isInternalBlob) {
+    return resolved.includes("?") ? `${resolved}&download=1` : `${resolved}?download=1`;
+  }
+  return resolved;
+}
+
+export function formatByteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function inferFileFormat(file: File): string {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".pdf")) return "PDF";
+  if (lower.endsWith(".doc") || lower.endsWith(".docx")) return "DOCX";
+  if (lower.endsWith(".ppt") || lower.endsWith(".pptx")) return "PPT";
+  if (lower.endsWith(".txt") || lower.endsWith(".md")) return "TXT";
+  if (lower.endsWith(".csv")) return "CSV";
+  if (lower.endsWith(".zip") || lower.endsWith(".rar")) return "ZIP";
+  if (
+    file.type.startsWith("image/") ||
+    [".png", ".jpg", ".jpeg", ".webp", ".gif"].some((ext) => lower.endsWith(ext))
+  ) {
+    return "IMAGE";
+  }
+  return "FILE";
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Could not read file contents."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Failed to read selected file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function uploadDeviceFile(file: File): Promise<UploadedFileBlob> {
+  if (file.size === 0) {
+    throw new Error("Selected file is empty.");
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error("File is larger than the 10 MB upload limit.");
+  }
+  const dataBase64 = await readFileAsDataUrl(file);
+  return apiFetch<UploadedFileBlob>("/files/upload", {
+    method: "POST",
+    timeoutMs: 60000,
+    body: JSON.stringify({
+      fileName: file.name,
+      contentType: file.type || "application/octet-stream",
+      dataBase64,
+    }),
   });
 }
 

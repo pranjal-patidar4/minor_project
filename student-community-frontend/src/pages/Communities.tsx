@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import AdminManagerBox from "../components/AdminManagerBox";
+import FileAttachmentPicker from "../components/FileAttachmentPicker";
 import Sidebar from "../components/Sidebar";
 import {
   addDiscussionReply,
@@ -11,8 +12,10 @@ import {
   fetchCommunities,
   fetchFiles,
   fetchUploadRequests,
+  resolveApiUrl,
   submitUploadRequest,
   toggleJoinCommunity,
+  uploadDeviceFile,
   type AnnouncementItem,
   type AuthUser,
   type Community,
@@ -100,6 +103,7 @@ function Communities({
   const [fileSize, setFileSize] = useState("1.5 MB");
   const [fileUrl, setFileUrl] = useState("");
   const [fileDesc, setFileDesc] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
   const [showAnnForm, setShowAnnForm] = useState(false);
   const [annTitle, setAnnTitle] = useState("");
@@ -327,14 +331,25 @@ function Communities({
     setActionError("");
     setActionNotice("");
     try {
+      let resolvedUrl = fileUrl.trim();
+      let resolvedType = fileFormat;
+      let resolvedSize = fileSize.trim() || "1.0 MB";
+
+      if (selectedFile) {
+        const uploaded = await uploadDeviceFile(selectedFile);
+        resolvedUrl = uploaded.url;
+        resolvedType = fileFormat || uploaded.fileType;
+        resolvedSize = uploaded.size;
+      }
+
       if (isAdmin) {
         const created = await createFile({
           title: fileTitle.trim(),
           subject: fileSubject.trim() || "General",
-          fileType: fileFormat,
-          size: fileSize.trim() || "1.0 MB",
+          fileType: resolvedType,
+          size: resolvedSize,
           description: fileDesc.trim(),
-          url: fileUrl.trim(),
+          url: resolvedUrl,
           sourceType: "community",
           sourceName: selectedCommunity.name,
         });
@@ -347,10 +362,10 @@ function Communities({
           targetName: selectedCommunity.name,
           title: fileTitle.trim(),
           subject: fileSubject.trim() || "General",
-          fileType: fileFormat,
-          size: fileSize.trim() || "1.0 MB",
+          fileType: resolvedType,
+          size: resolvedSize,
           description: fileDesc.trim(),
-          url: fileUrl.trim(),
+          url: resolvedUrl,
         });
         window.dispatchEvent(new Event("requests-updated"));
         setActionNotice(
@@ -360,6 +375,7 @@ function Communities({
       setFileTitle("");
       setFileUrl("");
       setFileDesc("");
+      setSelectedFile(null);
       setShowFileForm(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not submit file.");
@@ -1069,7 +1085,12 @@ function Communities({
                           <option value="PDF">PDF</option>
                           <option value="DOCX">DOCX</option>
                           <option value="PPT">PPT</option>
+                          <option value="IMAGE">IMAGE</option>
+                          <option value="TXT">TXT</option>
+                          <option value="CSV">CSV</option>
+                          <option value="ZIP">ZIP</option>
                           <option value="LINK">LINK</option>
+                          <option value="FILE">FILE</option>
                         </select>
                         <input
                           className="wp-input"
@@ -1078,9 +1099,18 @@ function Communities({
                           onChange={(e) => setFileSize(e.target.value)}
                         />
                       </div>
+                      <FileAttachmentPicker
+                        selectedFile={selectedFile}
+                        onSelectFile={setSelectedFile}
+                        onAutoFill={(meta) => {
+                          if (!fileTitle.trim()) setFileTitle(meta.title);
+                          setFileFormat(meta.fileType);
+                          setFileSize(meta.size);
+                        }}
+                      />
                       <input
                         className="wp-input"
-                        placeholder="Resource link (optional)..."
+                        placeholder="Resource link (optional if file attached)..."
                         value={fileUrl}
                         onChange={(e) => setFileUrl(e.target.value)}
                         style={{ marginBottom: "10px" }}
@@ -1109,15 +1139,26 @@ function Communities({
                         </span>
                       </div>
                       {file.url ? (
-                        <a
-                          href={file.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="wp-secondary-btn"
-                          style={{ textDecoration: "none" }}
-                        >
-                          Open →
-                        </a>
+                        <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                          <a
+                            href={resolveApiUrl(file.url)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="wp-secondary-btn"
+                            style={{ textDecoration: "none" }}
+                          >
+                            Open →
+                          </a>
+                          <a
+                            href={resolveApiUrl(file.url, true)}
+                            download={file.title}
+                            className="wp-secondary-btn"
+                            style={{ textDecoration: "none" }}
+                            aria-label={`Download ${file.title}`}
+                          >
+                            ↓
+                          </a>
+                        </div>
                       ) : (
                         <button
                           type="button"

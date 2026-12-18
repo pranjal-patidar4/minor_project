@@ -6,6 +6,7 @@ import {
   createAnnouncement,
   fetchAdminOverview,
   isAnyAdmin,
+  resolveApiUrl,
   reviewUploadRequest,
   updateUserAdminScopes,
   updateUserRole,
@@ -537,6 +538,27 @@ function AdminPanel({
                           ? `${req.subject} · ${req.fileType} (${req.size})${req.description ? ` — ${req.description}` : ""}`
                           : `Tag: ${req.tag}`}
                     </p>
+                    {req.url && (
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+                        <a
+                          href={resolveApiUrl(req.url)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="wp-secondary-btn"
+                          style={{ textDecoration: "none", fontSize: "12px" }}
+                        >
+                          Open Attachment →
+                        </a>
+                        <a
+                          href={resolveApiUrl(req.url, true)}
+                          download={req.title}
+                          className="wp-secondary-btn"
+                          style={{ textDecoration: "none", fontSize: "12px" }}
+                        >
+                          ↓ Download
+                        </a>
+                      </div>
+                    )}
                     {canReviewThis && (
                       <div style={{ display: "flex", gap: "8px" }}>
                         <button

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
+import FileAttachmentPicker from "../components/FileAttachmentPicker";
 import {
   canManageTarget,
   createFile,
@@ -8,7 +9,9 @@ import {
   fetchCommunities,
   fetchFiles,
   fetchUploadRequests,
+  resolveApiUrl,
   submitUploadRequest,
+  uploadDeviceFile,
   type AuthUser,
   type StudyFile,
   type UploadRequestItem,
@@ -57,6 +60,7 @@ function FilesNotes({
   const [size, setSize] = useState("1.5 MB");
   const [url, setUrl] = useState("");
   const [description, setDescription] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
 
@@ -149,14 +153,25 @@ function FilesNotes({
     setSubmitting(true);
     setNotice(null);
     try {
+      let resolvedUrl = url.trim();
+      let resolvedType = fileType;
+      let resolvedSize = size.trim() || "1.0 MB";
+
+      if (selectedFile) {
+        const uploaded = await uploadDeviceFile(selectedFile);
+        resolvedUrl = uploaded.url;
+        resolvedType = fileType || uploaded.fileType;
+        resolvedSize = uploaded.size;
+      }
+
       if (isAdmin) {
         const created = await createFile({
           title: title.trim(),
           subject: subject.trim(),
-          fileType,
-          size: size.trim() || "1.0 MB",
+          fileType: resolvedType,
+          size: resolvedSize,
           description: description.trim(),
-          url: url.trim(),
+          url: resolvedUrl,
           sourceType: targetType,
           sourceName: targetName.trim(),
         });
@@ -172,10 +187,10 @@ function FilesNotes({
           targetName: targetName.trim(),
           title: title.trim(),
           subject: subject.trim(),
-          fileType,
-          size: size.trim() || "1.0 MB",
+          fileType: resolvedType,
+          size: resolvedSize,
           description: description.trim(),
-          url: url.trim(),
+          url: resolvedUrl,
         });
         setMyRequests((prev) => [createdReq, ...prev]);
         window.dispatchEvent(new Event("requests-updated"));
@@ -187,6 +202,7 @@ function FilesNotes({
       setTitle("");
       setDescription("");
       setUrl("");
+      setSelectedFile(null);
       setShowForm(false);
     } catch (err) {
       setNotice({
@@ -350,7 +366,12 @@ function FilesNotes({
                   <option value="PDF">PDF</option>
                   <option value="DOCX">DOCX</option>
                   <option value="PPT">PPT</option>
+                  <option value="IMAGE">IMAGE</option>
+                  <option value="TXT">TXT</option>
+                  <option value="CSV">CSV</option>
+                  <option value="ZIP">ZIP</option>
                   <option value="LINK">LINK</option>
+                  <option value="FILE">FILE</option>
                 </select>
               </div>
               <div>
@@ -365,8 +386,18 @@ function FilesNotes({
               </div>
             </div>
 
+            <FileAttachmentPicker
+              selectedFile={selectedFile}
+              onSelectFile={setSelectedFile}
+              onAutoFill={(meta) => {
+                if (!title.trim()) setTitle(meta.title);
+                setFileType(meta.fileType);
+                setSize(meta.size);
+              }}
+            />
+
             <div style={{ marginBottom: "12px" }}>
-              <label className="wp-label" htmlFor="file-url">Resource Link (optional)</label>
+              <label className="wp-label" htmlFor="file-url">Resource Link (optional if file attached)</label>
               <input
                 id="file-url"
                 className="wp-input"
@@ -459,15 +490,25 @@ function FilesNotes({
                   <span>By {file.author}</span>
                   <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                     {file.url ? (
-                      <a
-                        href={file.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="wp-secondary-btn"
-                        style={{ textDecoration: "none" }}
-                      >
-                        Open →
-                      </a>
+                      <>
+                        <a
+                          href={resolveApiUrl(file.url)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="wp-secondary-btn"
+                          style={{ textDecoration: "none" }}
+                        >
+                          Open →
+                        </a>
+                        <a
+                          href={resolveApiUrl(file.url, true)}
+                          download={file.title}
+                          className="wp-secondary-btn"
+                          style={{ textDecoration: "none" }}
+                        >
+                          ↓ Download
+                        </a>
+                      </>
                     ) : (
                       <button
                         type="button"

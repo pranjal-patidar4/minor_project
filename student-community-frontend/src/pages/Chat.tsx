@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import Sidebar from "../components/Sidebar";
+import { ACCEPTED_FILE_EXTENSIONS } from "../components/FileAttachmentPicker";
 import {
+  MAX_UPLOAD_BYTES,
   addGroupMembers,
   createConversation,
   fetchChatUsers,
   fetchConversations,
+  formatByteSize,
+  inferFileFormat,
+  resolveApiUrl,
   sendChatMessage,
+  uploadDeviceFile,
   type AuthUser,
+  type ChatAttachment,
   type ChatMember,
   type Conversation,
 } from "../lib/api";
@@ -42,6 +49,10 @@ function Chat({
   const [selectedGroupEmails, setSelectedGroupEmails] = useState<string[]>([]);
   const [showAddMemberPanel, setShowAddMemberPanel] = useState(false);
   const [addMemberSearch, setAddMemberSearch] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
+  const [chatDragActive, setChatDragActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -108,6 +119,56 @@ function Chat({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [selectedId, selectedMsgCount]);
 
+  useEffect(() => {
+    return () => {
+      if (pendingPreviewUrl) {
+        URL.revokeObjectURL(pendingPreviewUrl);
+      }
+    };
+  }, [pendingPreviewUrl]);
+
+  const handleSelectChatFile = (file: File | null) => {
+    if (pendingPreviewUrl) {
+      URL.revokeObjectURL(pendingPreviewUrl);
+      setPendingPreviewUrl(null);
+    }
+    if (!file) {
+      setPendingFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (!currentUser) {
+      alert("Please sign in to attach and send files in chat.");
+      return;
+    }
+    if (file.size === 0) {
+      alert("Selected file is empty.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      alert("File size must be 10 MB or less.");
+      return;
+    }
+    setPendingFile(file);
+    if (file.type.startsWith("image/")) {
+      setPendingPreviewUrl(URL.createObjectURL(file));
+    }
+  };
+
+  const handleChatFileInput = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    handleSelectChatFile(file);
+  };
+
+  const handleChatDrop = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setChatDragActive(false);
+    if (!selectedChat) return;
+    const file = e.dataTransfer.files?.[0] ?? null;
+    handleSelectChatFile(file);
+  };
+
   const handleStartDirectChat = async (member: ChatMember) => {
     try {
       const chat = await createConversation({
@@ -172,16 +233,29 @@ function Chat({
   const handleSend = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!message.trim() || !selectedChat || sending) return;
+    if ((!message.trim() && !pendingFile) || !selectedChat || sending) return;
 
     const text = message.trim();
     setSending(true);
     try {
-      const updated = await sendChatMessage(selectedChat.id, text);
+      let attachment: ChatAttachment | null = null;
+      if (pendingFile) {
+        const uploaded = await uploadDeviceFile(pendingFile);
+        attachment = {
+          blobId: uploaded.blobId,
+          fileName: uploaded.fileName,
+          contentType: uploaded.contentType,
+          fileType: uploaded.fileType,
+          size: uploaded.size,
+          url: uploaded.url,
+        };
+      }
+      const updated = await sendChatMessage(selectedChat.id, text, attachment);
       setConversations((previous) =>
         previous.map((chat) => (chat.id === updated.id ? updated : chat))
       );
       setMessage("");
+      handleSelectChatFile(null);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to send message.");
     } finally {
@@ -445,7 +519,9 @@ function Chat({
                       <strong>{chat.name}</strong>
                       <small>
                         {chat.messages[chat.messages.length - 1]?.text ||
-                          "Start a conversation"}
+                          (chat.messages[chat.messages.length - 1]?.attachment
+                            ? `📎 ${chat.messages[chat.messages.length - 1]?.attachment?.fileName}`
+                            : "Start a conversation")}
                       </small>
                     </span>
                   </button>
@@ -458,7 +534,16 @@ function Chat({
             </div>
           </aside>
 
-          <section className="chat-conversation-panel">
+          <section
+            className="chat-conversation-panel"
+            onDragOver={(e) => {
+              if (!selectedChat) return;
+              e.preventDefault();
+              setChatDragActive(true);
+            }}
+            onDragLeave={() => setChatDragActive(false)}
+            onDrop={handleChatDrop}
+          >
             {selectedChat ? (
               <>
                 <div className="chat-mobile-header">
@@ -588,7 +673,51 @@ function Chat({
                               {msg.sender}
                             </small>
                           )}
-                          <p>{msg.text}</p>
+                          {msg.attachment && (
+                            <div className="chat-attachment-block">
+                              {msg.attachment.contentType?.startsWith("image/") && (
+                                <a
+                                  href={resolveApiUrl(msg.attachment.url)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <img
+                                    src={resolveApiUrl(msg.attachment.url)}
+                                    alt={msg.attachment.fileName}
+                                    className="chat-attachment-img"
+                                  />
+                                </a>
+                              )}
+                              <div className="chat-attachment-card">
+                                <div style={{ minWidth: 0 }}>
+                                  <span className="chat-attachment-name">
+                                    📎 {msg.attachment.fileName}
+                                  </span>
+                                  <small style={{ marginTop: "2px", textAlign: "left" }}>
+                                    {msg.attachment.fileType} · {msg.attachment.size}
+                                  </small>
+                                </div>
+                                <div className="chat-attachment-actions">
+                                  <a
+                                    href={resolveApiUrl(msg.attachment.url)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="chat-attachment-link"
+                                  >
+                                    Open
+                                  </a>
+                                  <a
+                                    href={resolveApiUrl(msg.attachment.url, true)}
+                                    download={msg.attachment.fileName}
+                                    className="chat-attachment-link"
+                                  >
+                                    ↓
+                                  </a>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                          {msg.text && <p>{msg.text}</p>}
                           <small>{msg.time}</small>
                         </div>
                       </div>
@@ -597,16 +726,79 @@ function Chat({
                   <div ref={messagesEndRef} />
                 </div>
 
+                {chatDragActive && (
+                  <div className="chat-drag-banner">
+                    Drop file here to attach (PDF, DOCX, PPT, Image, TXT, ZIP · Max 10 MB)
+                  </div>
+                )}
+
+                {pendingFile && (
+                  <div className="chat-pending-file">
+                    <div className="chat-pending-file-meta">
+                      {pendingPreviewUrl ? (
+                        <img
+                          src={pendingPreviewUrl}
+                          alt={pendingFile.name}
+                          className="chat-pending-thumb"
+                        />
+                      ) : (
+                        <span className="chat-avatar" style={{ width: "36px", height: "36px", fontSize: "11px" }}>
+                          {inferFileFormat(pendingFile)}
+                        </span>
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <strong>{pendingFile.name}</strong>
+                        <small>{formatByteSize(pendingFile.size)} · Ready to send</small>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="chat-pending-remove"
+                      onClick={() => handleSelectChatFile(null)}
+                      aria-label="Remove attachment"
+                    >
+                      ✕ Remove
+                    </button>
+                  </div>
+                )}
+
                 <form className="chat-input-area" onSubmit={handleSend}>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={ACCEPTED_FILE_EXTENSIONS}
+                    onChange={handleChatFileInput}
+                    style={{ display: "none" }}
+                  />
+                  <button
+                    type="button"
+                    className="chat-attach-btn"
+                    onClick={() => {
+                      if (!currentUser) {
+                        alert("Please sign in to attach and send files in chat.");
+                        return;
+                      }
+                      fileInputRef.current?.click();
+                    }}
+                    title="Attach file (PDF, DOCX, PPT, Image, ZIP)"
+                    aria-label="Attach file"
+                    disabled={sending}
+                  >
+                    📎
+                  </button>
                   <input
                     type="text"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Type your message..."
+                    placeholder={
+                      pendingFile
+                        ? "Add a caption (optional)..."
+                        : "Type your message or drop a file..."
+                    }
                   />
                   <button
                     type="submit"
-                    disabled={!message.trim() || sending}
+                    disabled={(!message.trim() && !pendingFile) || sending}
                     aria-label="Send message"
                   >
                     ➤

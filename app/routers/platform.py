@@ -1,9 +1,14 @@
 import asyncio
+import base64
+import binascii
 from datetime import datetime, timezone
+from pathlib import PurePosixPath, PureWindowsPath
+import re
 from typing import Any
+from uuid import uuid4
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.core.database import get_database
 from app.core.security import get_current_user, get_optional_current_user, hash_password
@@ -23,6 +28,7 @@ from app.schemas.platform import (
     SendMessageRequest,
     UpdateAdminScopesRequest,
     UpdateUserRoleRequest,
+    UploadBlobRequest,
 )
 
 router = APIRouter(tags=["Platform"])
@@ -652,16 +658,25 @@ async def send_chat_message(
     if chat is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
 
+    message_text = payload.text.strip()
+    if not message_text and payload.attachment is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please enter a message or attach a file.",
+        )
+
     existing_messages = list(chat.get("messages") or [])
     next_msg_id = max((int(m.get("id", 0)) for m in existing_messages), default=0) + 1
-    new_message = {
+    new_message: dict[str, Any] = {
         "id": next_msg_id,
-        "text": payload.text.strip(),
+        "text": message_text,
         "time": datetime.now().strftime("%I:%M %p").lstrip("0"),
         "sent": True,
         "sender": (current_user.full_name or current_user.username) if current_user else "Student",
         "senderEmail": current_user.email if current_user else None,
     }
+    if payload.attachment is not None:
+        new_message["attachment"] = payload.attachment.model_dump()
 
     await conversations.update_one(
         {"id": conversation_id},
@@ -669,6 +684,139 @@ async def send_chat_message(
     )
     updated = await conversations.find_one({"id": conversation_id}, {"_id": 0})
     return _serialize_chat(updated, current_user)
+
+
+_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+def _sanitize_filename(name: str) -> str:
+    """Return a clean single-segment filename safe for Content-Disposition headers."""
+    base = PureWindowsPath(name).name
+    base = PurePosixPath(base).name
+    cleaned = re.sub(r'[\r\n"\\]+', "_", base).strip()
+    return cleaned[:180] or "uploaded-file"
+
+
+def _format_file_size(size_bytes: int) -> str:
+    if size_bytes < 1024:
+        return f"{size_bytes} B"
+    if size_bytes < 1024 * 1024:
+        return f"{size_bytes / 1024:.1f} KB"
+    return f"{size_bytes / (1024 * 1024):.1f} MB"
+
+
+def _infer_file_type(file_name: str, content_type: str) -> str:
+    ext = PurePosixPath(file_name.lower()).suffix
+    mapping = {
+        ".pdf": "PDF",
+        ".doc": "DOCX",
+        ".docx": "DOCX",
+        ".ppt": "PPT",
+        ".pptx": "PPT",
+        ".txt": "TXT",
+        ".md": "TXT",
+        ".csv": "CSV",
+        ".zip": "ZIP",
+        ".rar": "ZIP",
+        ".png": "IMAGE",
+        ".jpg": "IMAGE",
+        ".jpeg": "IMAGE",
+        ".webp": "IMAGE",
+        ".gif": "IMAGE",
+    }
+    if ext in mapping:
+        return mapping[ext]
+    if content_type.lower().startswith("image/"):
+        return "IMAGE"
+    if "pdf" in content_type.lower():
+        return "PDF"
+    return "FILE"
+
+
+@router.post(
+    "/files/upload",
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a file directly from a user device (up to 10 MB)",
+)
+async def upload_file_blob(
+    payload: UploadBlobRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    raw_b64 = payload.dataBase64.strip()
+    if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+
+    try:
+        raw_bytes = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file encoding. Please select the file again.",
+        ) from exc
+
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty.",
+        )
+    if len(raw_bytes) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="File size exceeds the 10 MB upload limit.",
+        )
+
+    safe_name = _sanitize_filename(payload.fileName)
+    content_type = (payload.contentType or "application/octet-stream").strip() or "application/octet-stream"
+    file_type = _infer_file_type(safe_name, content_type)
+    size_label = _format_file_size(len(raw_bytes))
+    blob_id = uuid4().hex
+
+    await db["file_blobs"].insert_one(
+        {
+            "blobId": blob_id,
+            "fileName": safe_name,
+            "contentType": content_type,
+            "fileType": file_type,
+            "sizeBytes": len(raw_bytes),
+            "sizeLabel": size_label,
+            "uploadedByEmail": current_user.email,
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+            "data": raw_bytes,
+        }
+    )
+
+    return {
+        "blobId": blob_id,
+        "fileName": safe_name,
+        "contentType": content_type,
+        "fileType": file_type,
+        "size": size_label,
+        "sizeBytes": len(raw_bytes),
+        "url": f"/files/blob/{blob_id}",
+    }
+
+
+@router.get("/files/blob/{blob_id}", summary="Preview or download an uploaded file")
+async def get_file_blob(
+    blob_id: str,
+    download: bool = Query(default=False),
+    db=Depends(get_database),
+) -> Response:
+    doc = await db["file_blobs"].find_one({"blobId": blob_id})
+    if doc is None or "data" not in doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+
+    safe_name = _sanitize_filename(str(doc.get("fileName") or "file"))
+    disposition = "attachment" if download else "inline"
+    return Response(
+        content=bytes(doc["data"]),
+        media_type=str(doc.get("contentType") or "application/octet-stream"),
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{safe_name}"',
+            "Cache-Control": "public, max-age=31536000, immutable",
+        },
+    )
 
 
 @router.get("/files", summary="List shared study files and notes")
@@ -781,6 +929,11 @@ async def delete_file(
         "Only admins can delete files.",
     )
     await db["files"].delete_one({"id": file_id})
+    file_url = str(existing.get("url") or "")
+    if file_url.startswith("/files/blob/"):
+        blob_id = file_url.removeprefix("/files/blob/").split("?", 1)[0].strip()
+        if blob_id:
+            await db["file_blobs"].delete_one({"blobId": blob_id})
     return {"status": "deleted"}
 
 

@@ -829,3 +829,113 @@ def test_join_requests_for_community_and_college_approved_by_admin(client, fake_
     unis = client.get("/universities", headers=stu_headers).json()
     assert unis[0]["isJoined"] is True
     assert unis[0]["memberCount"] == 1
+
+
+def test_direct_file_blob_upload_download_and_chat_attachment(client) -> None:
+    import base64
+
+    admin_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "file_owner",
+            "email": "pranjal@exmaple.com",
+            "password": "StrongPass123!",
+            "full_name": "Pranjal",
+        },
+    )
+    admin_headers = {"Authorization": f"Bearer {admin_reg.json()['access_token']}"}
+    stu_headers = _auth_headers(client)
+
+    raw_pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n%%EOF"
+    b64_payload = base64.b64encode(raw_pdf).decode("ascii")
+
+    # 1. Direct upload returns blob metadata and /files/blob/<id> url
+    up = client.post(
+        "/files/upload",
+        headers=admin_headers,
+        json={
+            "fileName": "DBMS_Notes.pdf",
+            "contentType": "application/pdf",
+            "dataBase64": f"data:application/pdf;base64,{b64_payload}",
+        },
+    )
+    assert up.status_code == 201
+    blob = up.json()
+    assert blob["fileType"] == "PDF"
+    assert blob["url"].startswith("/files/blob/")
+
+    # 2. Inline preview and attachment download serve the exact uploaded bytes
+    inline_res = client.get(blob["url"])
+    assert inline_res.status_code == 200
+    assert inline_res.content == raw_pdf
+    assert "inline;" in inline_res.headers["content-disposition"]
+
+    dl_res = client.get(f"{blob['url']}?download=1")
+    assert dl_res.status_code == 200
+    assert dl_res.content == raw_pdf
+    assert 'attachment; filename="DBMS_Notes.pdf"' == dl_res.headers["content-disposition"]
+
+    # 3. Publish study file linked to the uploaded blob, then delete cleans up blob too
+    created_file = client.post(
+        "/files",
+        headers=admin_headers,
+        json={
+            "title": "DBMS Notes",
+            "subject": "DBMS",
+            "fileType": blob["fileType"],
+            "size": blob["size"],
+            "description": "Uploaded PDF",
+            "url": blob["url"],
+            "sourceType": "college",
+            "sourceName": "Acropolis Institute",
+        },
+    )
+    assert created_file.status_code == 201
+    file_id = created_file.json()["id"]
+
+    del_res = client.delete(f"/files/{file_id}", headers=admin_headers)
+    assert del_res.status_code == 200
+    assert client.get(blob["url"]).status_code == 404
+
+    # 4. Student uploads an image and sends it as a WhatsApp-style chat attachment with no text
+    img_bytes = b"\x89PNG\r\n\x1a\nfake-png-content"
+    img_up = client.post(
+        "/files/upload",
+        headers=stu_headers,
+        json={
+            "fileName": "diagram.png",
+            "contentType": "image/png",
+            "dataBase64": base64.b64encode(img_bytes).decode("ascii"),
+        },
+    )
+    assert img_up.status_code == 201
+    img_blob = img_up.json()
+    assert img_blob["fileType"] == "IMAGE"
+
+    conv = client.post(
+        "/chats",
+        headers=stu_headers,
+        json={"name": "Pranjal", "type": "direct", "participantEmail": "pranjal@exmaple.com"},
+    )
+    assert conv.status_code == 201
+    conv_id = conv.json()["id"]
+
+    sent_msg = client.post(
+        f"/chats/{conv_id}/messages",
+        headers=stu_headers,
+        json={
+            "text": "",
+            "attachment": {
+                "blobId": img_blob["blobId"],
+                "fileName": img_blob["fileName"],
+                "contentType": img_blob["contentType"],
+                "fileType": img_blob["fileType"],
+                "size": img_blob["size"],
+                "url": img_blob["url"],
+            },
+        },
+    )
+    assert sent_msg.status_code == 201
+    last_msg = sent_msg.json()["messages"][-1]
+    assert last_msg["attachment"]["fileName"] == "diagram.png"
+    assert client.get(img_blob["url"]).content == img_bytes
