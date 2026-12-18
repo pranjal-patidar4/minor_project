@@ -301,7 +301,9 @@ function Dashboard({
                   <div>
                     <p>{item.title}</p>
                     <small>
-                      {item.tag} · {item.time}
+                      {item.tag}
+                      {item.sourceName ? ` · ${item.sourceName}` : ""}
+                      {item.author ? ` · Published by ${item.author}` : ""} · {item.time}
                     </small>
                   </div>
                 </div>

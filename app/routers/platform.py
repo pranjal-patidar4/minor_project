@@ -16,12 +16,14 @@ from app.schemas.auth import SUPER_ADMIN_EMAILS, UserResponse
 from app.schemas.platform import (
     AddGroupMembersRequest,
     CreateAnnouncementRequest,
+    CreateCommunityRequest,
     CreateConversationRequest,
     CreateDiscussionRequest,
     CreateEventRequest,
     CreateFileRequest,
     CreateReplyRequest,
     CreateStudentRequest,
+    CreateUniversityRequest,
     CreateUploadRequest,
     ManageTargetAdminRequest,
     ReviewUploadRequest,
@@ -61,6 +63,157 @@ def _serialize_community(doc: dict[str, Any], user_email: str | None) -> dict[st
     if user_email:
         item["status"] = "Joined" if _is_community_joined(item, user_email) else "Public"
     return item
+
+
+def _normalize_org_name(name: str) -> str:
+    return " ".join(name.split()).lower()
+
+
+async def _ensure_unique_org_name(
+    db,
+    raw_name: str,
+    *,
+    include_pending: bool = False,
+) -> str:
+    clean_name = " ".join(raw_name.split())
+    normalized = clean_name.lower()
+    if len(clean_name) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Name must be at least 2 characters.",
+        )
+
+    existing_comms = await db["communities"].find({}, {"_id": 0, "name": 1}).to_list(200)
+    for c in existing_comms:
+        if _normalize_org_name(str(c.get("name") or "")) == normalized:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Name '{c.get('name')}' is already used by a community. Please choose a unique name.",
+            )
+
+    existing_unis = await db["universities"].find({}, {"_id": 0, "name": 1}).to_list(200)
+    for u in existing_unis:
+        if _normalize_org_name(str(u.get("name") or "")) == normalized:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Name '{u.get('name')}' is already used by a university. Please choose a unique name.",
+            )
+
+    if include_pending:
+        pending_reqs = await db["upload_requests"].find(
+            {"status": "pending"}, {"_id": 0, "requestType": 1, "targetName": 1}
+        ).to_list(300)
+        for req in pending_reqs:
+            if req.get("requestType") in ("create_community", "create_university"):
+                if _normalize_org_name(str(req.get("targetName") or "")) == normalized:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"A creation request for '{req.get('targetName')}' is already pending Global Admin approval.",
+                    )
+
+    return clean_name
+
+
+async def _grant_creator_admin_scope(
+    db,
+    creator_email: str | None,
+    field: str,
+    org_name: str,
+) -> dict[str, Any] | None:
+    email = (creator_email or "").strip().lower()
+    if not email:
+        return None
+    user_doc = await db["users"].find_one({"email": email})
+    if user_doc is None:
+        return None
+    scopes = list(user_doc.get(field) or [])
+    if org_name not in scopes:
+        scopes.append(org_name)
+    updates: dict[str, Any] = {field: scopes}
+    if field == "adminColleges" and not user_doc.get("college"):
+        updates["college"] = org_name
+    await db["users"].update_one({"_id": user_doc["_id"]}, {"$set": updates})
+    return await db["users"].find_one({"_id": user_doc["_id"]})
+
+
+async def _create_community_doc(
+    db,
+    *,
+    name: str,
+    category: str,
+    short: str,
+    description: str,
+    creator_email: str,
+    creator_name: str,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    clean_name = await _ensure_unique_org_name(db, name)
+    communities = db["communities"]
+    existing = await communities.find({}, {"_id": 0, "id": 1}).sort("id", 1).to_list(200)
+    next_id = max((int(c.get("id", 0)) for c in existing), default=0) + 1
+    colors = ["cc-purple", "cc-blue", "cc-pink", "cc-green"]
+    initials = (short.strip().upper()[:4] or _initials(clean_name))
+    doc = {
+        "id": next_id,
+        "name": clean_name,
+        "category": category.strip() or "Technology",
+        "short": initials,
+        "description": description.strip() or f"Student community for {clean_name}.",
+        "members": 1,
+        "color": colors[(next_id - 1) % len(colors)],
+        "initials": initials,
+        "status": "Public",
+        "moderator": creator_name,
+        "memberEmails": [creator_email] if creator_email else [],
+        "discussions": [],
+        "resources": [],
+        "people": [
+            {
+                "name": creator_name,
+                "initials": _initials(creator_name),
+                "role": "Admin",
+                "color": "person-purple",
+            }
+        ],
+    }
+    await communities.insert_one(doc)
+    doc.pop("_id", None)
+    updated_user = await _grant_creator_admin_scope(db, creator_email, "adminCommunities", clean_name)
+    return doc, updated_user
+
+
+async def _create_university_doc(
+    db,
+    *,
+    name: str,
+    short: str,
+    location: str,
+    org_type: str,
+    filter_category: str,
+    description: str,
+    creator_email: str,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    clean_name = await _ensure_unique_org_name(db, name)
+    universities = db["universities"]
+    existing = await universities.find({}, {"_id": 0, "id": 1}).sort("id", 1).to_list(200)
+    next_id = max((int(u.get("id", 0)) for u in existing), default=0) + 1
+    colors = ["acropolis", "davv", "iit", "iim"]
+    short_code = (short.strip().upper()[:12] or _initials(clean_name))
+    doc = {
+        "id": next_id,
+        "name": clean_name,
+        "short": short_code,
+        "location": location.strip() or "India",
+        "type": org_type.strip() or "Private Institute",
+        "color": colors[(next_id - 1) % len(colors)],
+        "filterCategory": filter_category.strip() or "Technology",
+        "studentCount": 0,
+        "description": description.strip() or f"Campus hub and departments for {clean_name}.",
+        "memberEmails": [creator_email] if creator_email else [],
+    }
+    await universities.insert_one(doc)
+    doc.pop("_id", None)
+    updated_user = await _grant_creator_admin_scope(db, creator_email, "adminColleges", clean_name)
+    return doc, updated_user
 
 
 async def _create_notification(
@@ -136,6 +289,48 @@ async def _notify_target_admins(
                 target_name=target_name,
                 link_page=link_page,
             )
+
+
+async def _notify_global_admins(
+    db,
+    *,
+    actor_email: str | None,
+    category: str,
+    title: str,
+    message: str,
+    actor: str | None = None,
+    target_type: str | None = None,
+    target_name: str | None = None,
+    link_page: str | None = None,
+) -> None:
+    users = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
+    actor_norm = (actor_email or "").strip().lower()
+    seen: set[str] = set()
+    for u in users:
+        email = str(u.get("email") or "").strip().lower()
+        if not email or email == actor_norm or email in seen:
+            continue
+        if u.get("role") == "admin" or email in SUPER_ADMIN_EMAILS:
+            seen.add(email)
+            await _create_notification(
+                db,
+                recipient_email=email,
+                category=category,
+                title=title,
+                message=message,
+                actor=actor,
+                target_type=target_type,
+                target_name=target_name,
+                link_page=link_page,
+            )
+
+
+def _can_review_request(current_user: UserResponse, req_doc: dict[str, Any]) -> bool:
+    if req_doc.get("requestType") in ("create_community", "create_university"):
+        return current_user.role == "admin"
+    return _can_manage_target(
+        current_user, req_doc.get("targetType"), req_doc.get("targetName")
+    )
 
 
 async def _notify_target_members(
@@ -245,6 +440,40 @@ async def list_communities(
                 continue
         results.append(_serialize_community(doc, user_email))
     return results
+
+
+@router.post(
+    "/communities",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new community (Global Admin direct creation)",
+)
+async def create_community(
+    payload: CreateCommunityRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    _require_admin(
+        current_user,
+        "Only Global Admin can create communities directly. Please submit a community creation request instead.",
+    )
+    creator_name = current_user.full_name or current_user.username
+    doc, updated_user = await _create_community_doc(
+        db,
+        name=payload.name,
+        category=payload.category,
+        short=payload.short,
+        description=payload.description,
+        creator_email=current_user.email,
+        creator_name=creator_name,
+    )
+    return {
+        "community": _serialize_community(doc, current_user.email),
+        "user": (
+            UserResponse.from_mongo(updated_user).model_dump()
+            if updated_user
+            else current_user.model_dump()
+        ),
+    }
 
 
 @router.post("/communities/{community_id}/join", summary="Join or leave a community")
@@ -488,7 +717,11 @@ async def list_universities_with_students(
         ]
 
         dept_map: dict[str, list[dict[str, Any]]] = {
-            branch: [] for branch in _UNIVERSITY_DEFAULT_BRANCHES.get(uni_name, [])
+            branch: []
+            for branch in _UNIVERSITY_DEFAULT_BRANCHES.get(
+                uni_name,
+                ["Computer Science", "Information Technology", "Electronics & Communication"],
+            )
         }
         year_counts: dict[str, int] = {year: 0 for year in _STANDARD_YEARS}
 
@@ -527,6 +760,40 @@ async def list_universities_with_students(
         enriched.append(item)
 
     return enriched
+
+
+@router.post(
+    "/universities",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new university/college (Global Admin direct creation)",
+)
+async def create_university(
+    payload: CreateUniversityRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    _require_admin(
+        current_user,
+        "Only Global Admin can create universities directly. Please submit a university creation request instead.",
+    )
+    doc, updated_user = await _create_university_doc(
+        db,
+        name=payload.name,
+        short=payload.short,
+        location=payload.location,
+        org_type=payload.type,
+        filter_category=payload.filterCategory,
+        description=payload.description,
+        creator_email=current_user.email,
+    )
+    return {
+        "university": doc,
+        "user": (
+            UserResponse.from_mongo(updated_user).model_dump()
+            if updated_user
+            else current_user.model_dump()
+        ),
+    }
 
 
 @router.post("/universities/{university_id}/join", summary="Join or leave a college")
@@ -1241,7 +1508,13 @@ async def list_upload_requests(
     db=Depends(get_database),
 ) -> list[dict[str, Any]]:
     query: dict[str, Any] = {}
-    if request_type in ("file", "announcement", "join"):
+    if request_type in (
+        "file",
+        "announcement",
+        "join",
+        "create_community",
+        "create_university",
+    ):
         query["requestType"] = request_type
 
     all_docs = (
@@ -1257,7 +1530,7 @@ async def list_upload_requests(
         doc
         for doc in all_docs
         if doc.get("requestedByEmail") == current_user.email
-        or _can_manage_target(current_user, doc.get("targetType"), doc.get("targetName"))
+        or _can_review_request(current_user, doc)
     ]
 
 
@@ -1276,7 +1549,11 @@ async def create_upload_request(
     next_id = max((int(r.get("id", 0)) for r in existing), default=0) + 1
 
     target_name = payload.targetName.strip()
-    if payload.requestType == "file" and not payload.subject.strip():
+    if payload.requestType in ("create_community", "create_university"):
+        target_name = await _ensure_unique_org_name(
+            db, target_name or payload.title, include_pending=True
+        )
+    elif payload.requestType == "file" and not payload.subject.strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Subject is required for file upload requests.",
@@ -1322,6 +1599,11 @@ async def create_upload_request(
         "description": payload.description.strip(),
         "url": payload.url.strip(),
         "tag": payload.tag.strip() or "Campus Update",
+        "category": payload.category.strip(),
+        "short": payload.short.strip(),
+        "location": payload.location.strip(),
+        "orgType": payload.orgType.strip(),
+        "filterCategory": payload.filterCategory.strip(),
         "requestedBy": current_user.full_name or current_user.username,
         "requestedByEmail": current_user.email,
         "createdAt": datetime.now(timezone.utc).strftime("%b %d, %Y %I:%M %p"),
@@ -1331,24 +1613,42 @@ async def create_upload_request(
     }
     await requests_col.insert_one(doc)
     doc.pop("_id", None)
-    req_label = (
-        "Join Request"
-        if payload.requestType == "join"
-        else "File Upload Request"
-        if payload.requestType == "file"
-        else "Announcement Request"
-    )
-    await _notify_target_admins(
-        db,
-        target_type=payload.targetType,
-        target_name=target_name,
-        actor_email=current_user.email,
-        category="incoming_request",
-        title=f"New {req_label}: {target_name}",
-        message=f"{doc['requestedBy']} submitted \"{doc['title']}\" for {target_name}.",
-        actor=doc["requestedBy"],
-        link_page="notifications",
-    )
+    if payload.requestType in ("create_community", "create_university"):
+        kind_label = (
+            "New Community Request"
+            if payload.requestType == "create_community"
+            else "New University Request"
+        )
+        await _notify_global_admins(
+            db,
+            actor_email=current_user.email,
+            category="incoming_request",
+            title=f"{kind_label}: {target_name}",
+            message=f"{doc['requestedBy']} requested to create '{target_name}'.",
+            actor=doc["requestedBy"],
+            target_type=payload.targetType,
+            target_name=target_name,
+            link_page="notifications",
+        )
+    else:
+        req_label = (
+            "Join Request"
+            if payload.requestType == "join"
+            else "File Upload Request"
+            if payload.requestType == "file"
+            else "Announcement Request"
+        )
+        await _notify_target_admins(
+            db,
+            target_type=payload.targetType,
+            target_name=target_name,
+            actor_email=current_user.email,
+            category="incoming_request",
+            title=f"New {req_label}: {target_name}",
+            message=f"{doc['requestedBy']} submitted \"{doc['title']}\" for {target_name}.",
+            actor=doc["requestedBy"],
+            link_page="notifications",
+        )
     return doc
 
 
@@ -1366,12 +1666,16 @@ async def review_upload_request(
     req_doc = await requests_col.find_one({"id": request_id})
     if req_doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found.")
-    _require_target_admin(
-        current_user,
-        req_doc.get("targetType"),
-        req_doc.get("targetName"),
-        f"Only admins of {req_doc.get('targetName')} can review this request.",
-    )
+    if not _can_review_request(current_user, req_doc):
+        detail = (
+            "Only Global Admin can approve or reject Community/University creation requests."
+            if req_doc.get("requestType") in ("create_community", "create_university")
+            else f"Only admins of {req_doc.get('targetName')} can review this request."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
     if req_doc.get("status") != "pending":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1395,7 +1699,7 @@ async def review_upload_request(
                 "size": req_doc.get("size") or "1.0 MB",
                 "description": req_doc.get("description") or f"Approved by {req_doc['targetName']}.",
                 "url": req_doc.get("url") or "",
-                "author": f"{req_doc['requestedBy']} (via {req_doc['targetName']})",
+                "author": f"{req_doc['requestedBy']} (Approved by {reviewer})",
                 "sourceType": req_doc["targetType"],
                 "sourceName": req_doc["targetName"],
                 "uploadedAt": datetime.now(timezone.utc).strftime("%b %d, %Y"),
@@ -1411,7 +1715,7 @@ async def review_upload_request(
                 "tag": req_doc.get("tag") or "Campus Update",
                 "sourceType": req_doc["targetType"],
                 "sourceName": req_doc["targetName"],
-                "author": f"{req_doc['requestedBy']} (via {req_doc['targetName']})",
+                "author": f"{req_doc['requestedBy']} (Approved by {reviewer})",
                 "time": datetime.now(timezone.utc).strftime("%b %d, %Y"),
             }
             await ann_col.insert_one(dict(published_item))
@@ -1468,6 +1772,32 @@ async def review_upload_request(
                         {"email": requester_email},
                         {"$set": {"college": target_name}},
                     )
+        elif req_doc.get("requestType") == "create_community":
+            requester_email = str(req_doc.get("requestedByEmail") or "").strip().lower()
+            requester_name = str(req_doc.get("requestedBy") or "Admin")
+            created_comm, _ = await _create_community_doc(
+                db,
+                name=str(req_doc.get("targetName") or req_doc.get("title") or ""),
+                category=str(req_doc.get("category") or "Technology"),
+                short=str(req_doc.get("short") or ""),
+                description=str(req_doc.get("description") or ""),
+                creator_email=requester_email,
+                creator_name=requester_name,
+            )
+            published_item = _serialize_community(created_comm, current_user.email)
+        elif req_doc.get("requestType") == "create_university":
+            requester_email = str(req_doc.get("requestedByEmail") or "").strip().lower()
+            created_uni, _ = await _create_university_doc(
+                db,
+                name=str(req_doc.get("targetName") or req_doc.get("title") or ""),
+                short=str(req_doc.get("short") or ""),
+                location=str(req_doc.get("location") or "India"),
+                org_type=str(req_doc.get("orgType") or "Private Institute"),
+                filter_category=str(req_doc.get("filterCategory") or "Technology"),
+                description=str(req_doc.get("description") or ""),
+                creator_email=requester_email,
+            )
+            published_item = created_uni
 
         new_status = "approved"
     else:
@@ -1492,9 +1822,9 @@ async def review_upload_request(
         target_type = str(req_doc.get("targetType") or "community")
         dest_page = (
             "communities"
-            if req_type == "join" and target_type == "community"
+            if req_type in ("join", "create_community") and target_type == "community"
             else "campus"
-            if req_type == "join"
+            if req_type in ("join", "create_university")
             else "files"
             if req_type == "file"
             else "announcements"
@@ -1798,8 +2128,7 @@ async def notifications_summary(
     pending_action_requests = sum(
         1
         for r in all_requests
-        if r.get("status") == "pending"
-        and _can_manage_target(current_user, r.get("targetType"), r.get("targetName"))
+        if r.get("status") == "pending" and _can_review_request(current_user, r)
     )
     return {
         "unreadNotifications": unread_personal,

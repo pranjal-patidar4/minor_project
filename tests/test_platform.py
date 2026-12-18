@@ -1065,3 +1065,163 @@ def test_all_notifications_flow_for_admin_assignment_requests_and_announcements(
     assert client.post("/notifications/read-all", headers=nikhil_headers).status_code == 200
     cleared = client.get("/notifications/summary", headers=nikhil_headers).json()
     assert cleared["unreadNotifications"] == 0
+
+
+def test_create_community_and_university_requests_to_global_admin_and_unique_names(
+    client, fake_db
+) -> None:
+    fake_db["universities"].docs.append(
+        {
+            "id": 1,
+            "name": "Acropolis Institute",
+            "short": "AI",
+            "location": "Indore, MP",
+            "type": "Private Institute",
+            "color": "acropolis",
+            "filterCategory": "Technology",
+            "studentCount": 0,
+            "description": "Campus",
+            "memberEmails": [],
+        }
+    )
+
+    owner_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "pranjal_org",
+            "email": "pranjal@example.com",
+            "password": "StrongPass123!",
+            "full_name": "Pranjal",
+        },
+    )
+    stu_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "amit_org",
+            "email": "amit@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Amit",
+        },
+    )
+    owner_headers = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+    stu_headers = {"Authorization": f"Bearer {stu_reg.json()['access_token']}"}
+
+    # 1. Duplicate name matching existing university (even case-insensitive) is blocked for community request
+    dup_req = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "create_community",
+            "targetType": "community",
+            "targetName": "  acropolis   institute ",
+            "title": "Acropolis Institute",
+            "category": "Technology",
+        },
+    )
+    assert dup_req.status_code == 409
+
+    # 2. Valid create_community and create_university requests go to Global Admin
+    comm_req = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "create_community",
+            "targetType": "community",
+            "targetName": "Robotics Club",
+            "title": "Robotics Club",
+            "category": "Technology",
+            "short": "RC",
+            "description": "Build robots together",
+        },
+    )
+    assert comm_req.status_code == 201
+
+    uni_req = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "create_university",
+            "targetType": "college",
+            "targetName": "SGSITS Indore",
+            "title": "SGSITS Indore",
+            "short": "SGSITS",
+            "location": "Indore, MP",
+            "orgType": "Autonomous College",
+            "filterCategory": "Technology",
+        },
+    )
+    assert uni_req.status_code == 201
+
+    # Pending name cannot be requested twice either
+    dup_pending = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "create_university",
+            "targetType": "college",
+            "targetName": "robotics club",
+            "title": "robotics club",
+            "location": "Indore",
+        },
+    )
+    assert dup_pending.status_code == 409
+
+    # Non-global user cannot approve creation requests or create directly
+    assert (
+        client.post(
+            "/communities",
+            headers=stu_headers,
+            json={"name": "Bypass Club", "category": "Technology"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/requests/{comm_req.json()['id']}/review",
+            headers=stu_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 403
+    )
+
+    # Global Admin sees notifications and approves both
+    owner_notifs = client.get("/notifications", headers=owner_headers).json()
+    assert any("Robotics Club" in n["title"] for n in owner_notifs)
+    assert any("SGSITS Indore" in n["title"] for n in owner_notifs)
+
+    app_comm = client.post(
+        f"/requests/{comm_req.json()['id']}/review",
+        headers=owner_headers,
+        json={"action": "approve"},
+    )
+    assert app_comm.status_code == 200
+    assert app_comm.json()["published"]["name"] == "Robotics Club"
+
+    app_uni = client.post(
+        f"/requests/{uni_req.json()['id']}/review",
+        headers=owner_headers,
+        json={"action": "approve"},
+    )
+    assert app_uni.status_code == 200
+    assert app_uni.json()["published"]["name"] == "SGSITS Indore"
+
+    # Requester automatically became Joined + Admin of both created orgs and received notifications
+    stu_me = client.get("/auth/me", headers=stu_headers).json()
+    assert "Robotics Club" in stu_me["adminCommunities"]
+    assert "SGSITS Indore" in stu_me["adminColleges"]
+
+    # Direct creation by Global Admin also enforces unique names
+    direct_uni = client.post(
+        "/universities",
+        headers=owner_headers,
+        json={"name": "IIT Indore", "location": "Indore, MP", "type": "Institute"},
+    )
+    assert direct_uni.status_code == 201
+    assert (
+        client.post(
+            "/communities",
+            headers=owner_headers,
+            json={"name": "iit indore", "category": "Technology"},
+        ).status_code
+        == 409
+    )

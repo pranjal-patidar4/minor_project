@@ -9,6 +9,7 @@ import {
   isAnyAdmin,
   resolveApiUrl,
   reviewUploadRequest,
+  submitUploadRequest,
   updateUserAdminScopes,
   updateUserRole,
   type AdminOverview,
@@ -292,6 +293,12 @@ function AdminPanel({
   const handleBroadcast = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setNoticeFeedback(null);
+    if (isGuest || !currentUser) {
+      const msg = "Please login first to publish or request an announcement.";
+      setNoticeFeedback({ type: "error", text: msg });
+      setFeedback({ type: "error", text: msg });
+      return;
+    }
     const trimmedTitle = noticeText.trim();
     if (trimmedTitle.length < 3) {
       const msg = "Please enter at least 3 characters for the announcement.";
@@ -299,36 +306,57 @@ function AdminPanel({
       setFeedback({ type: "error", text: msg });
       return;
     }
-    if (!canPublishSelectedTarget) {
-      const msg = `You must be an admin of ${effectiveSourceName} (or Super Admin) to publish directly.`;
-      setNoticeFeedback({ type: "error", text: msg });
-      setFeedback({ type: "error", text: msg });
-      return;
-    }
     setPublishingNotice(true);
     try {
-      const created = await createAnnouncement({
-        title: trimmedTitle,
-        tag: noticeTag.trim() || "College Notice",
-        sourceType: effectiveSourceType,
-        sourceName: effectiveSourceName.trim(),
-      });
-      setOverview((prev) =>
-        prev
-          ? {
-              ...prev,
-              counts: { ...prev.counts, announcements: prev.counts.announcements + 1 },
-              announcements: [created, ...prev.announcements],
-            }
-          : prev
-      );
+      if (canPublishSelectedTarget) {
+        const created = await createAnnouncement({
+          title: trimmedTitle,
+          tag: noticeTag.trim() || "College Notice",
+          sourceType: effectiveSourceType,
+          sourceName: effectiveSourceName.trim(),
+        });
+        setOverview((prev) =>
+          prev
+            ? {
+                ...prev,
+                counts: { ...prev.counts, announcements: prev.counts.announcements + 1 },
+                announcements: [created, ...prev.announcements],
+              }
+            : prev
+        );
+        window.dispatchEvent(new Event("notifications-updated"));
+        const okMsg = `Official notice published under ${effectiveSourceName}!`;
+        setNoticeFeedback({ type: "success", text: okMsg });
+        setFeedback({ type: "success", text: okMsg });
+      } else {
+        const createdReq = await submitUploadRequest({
+          requestType: "announcement",
+          targetType: effectiveSourceType,
+          targetName: effectiveSourceName.trim(),
+          title: trimmedTitle,
+          tag: noticeTag.trim() || "College Notice",
+        });
+        setOverview((prev) =>
+          prev
+            ? {
+                ...prev,
+                counts: {
+                  ...prev.counts,
+                  pendingRequests: (prev.counts.pendingRequests ?? 0) + 1,
+                },
+                requests: [createdReq, ...(prev.requests ?? [])],
+              }
+            : prev
+        );
+        window.dispatchEvent(new Event("requests-updated"));
+        window.dispatchEvent(new Event("notifications-updated"));
+        const reqMsg = `Announcement request sent to ${effectiveSourceName} admins! It will appear once approved.`;
+        setNoticeFeedback({ type: "success", text: reqMsg });
+        setFeedback({ type: "success", text: reqMsg });
+      }
       setNoticeText("");
-      window.dispatchEvent(new Event("notifications-updated"));
-      const okMsg = `Official notice published under ${effectiveSourceName}!`;
-      setNoticeFeedback({ type: "success", text: okMsg });
-      setFeedback({ type: "success", text: okMsg });
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Could not broadcast notice.";
+      const errMsg = err instanceof Error ? err.message : "Could not submit notice.";
       setNoticeFeedback({ type: "error", text: errMsg });
       setFeedback({ type: "error", text: errMsg });
     } finally {
@@ -572,7 +600,11 @@ function AdminPanel({
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
               {pendingRequests.map((req) => {
                 const canReviewThis =
-                  !isGuest && canManageTarget(currentUser, req.targetType, req.targetName);
+                  !isGuest &&
+                  ((req.requestType === "create_community" ||
+                    req.requestType === "create_university")
+                    ? currentUser?.role === "admin"
+                    : canManageTarget(currentUser, req.targetType, req.targetName));
                 return (
                   <div
                     key={req.id}
@@ -590,7 +622,11 @@ function AdminPanel({
                             ? "👋 Join Request"
                             : req.requestType === "file"
                               ? "📁 File Request"
-                              : "📢 Announcement Request"}
+                              : req.requestType === "create_community"
+                                ? "✨ New Community Request"
+                                : req.requestType === "create_university"
+                                  ? "🏛 New University Request"
+                                  : "📢 Announcement Request"}
                         </span>
                         <span className="wp-badge">
                           {req.targetType === "community" ? "👥" : "🏫"} {req.targetName}
@@ -606,9 +642,13 @@ function AdminPanel({
                     <p style={{ margin: "0 0 10px", fontSize: "13px" }}>
                       {req.requestType === "join"
                         ? `${req.requestedBy} wants to join ${req.targetName} (${req.targetType}).`
-                        : req.requestType === "file"
-                          ? `${req.subject} · ${req.fileType} (${req.size})${req.description ? ` — ${req.description}` : ""}`
-                          : `Tag: ${req.tag}`}
+                        : req.requestType === "create_community"
+                          ? `New Community · Category: ${req.category || "Technology"}${req.description ? ` — ${req.description}` : ""}`
+                          : req.requestType === "create_university"
+                            ? `New University · ${req.location || "India"} (${req.orgType || "Institute"})${req.description ? ` — ${req.description}` : ""}`
+                            : req.requestType === "file"
+                              ? `${req.subject} · ${req.fileType} (${req.size})${req.description ? ` — ${req.description}` : ""}`
+                              : `Tag: ${req.tag}`}
                     </p>
                     {req.url && (
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
@@ -643,7 +683,10 @@ function AdminPanel({
                             ? "Processing..."
                             : req.requestType === "join"
                               ? "Approve Join"
-                              : "Approve & Publish"}
+                              : req.requestType === "create_community" ||
+                                  req.requestType === "create_university"
+                                ? "Approve & Create"
+                                : "Approve & Publish"}
                         </button>
                         <button
                           type="button"
@@ -736,7 +779,9 @@ function AdminPanel({
           <section>
             <form className="wp-form-card" onSubmit={handleBroadcast}>
               <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
-                Publish Official College / Community Notice
+                {canPublishSelectedTarget
+                  ? "Publish Official College / Community Notice"
+                  : `Request Announcement for ${effectiveSourceName}`}
               </h3>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <select
@@ -812,13 +857,13 @@ function AdminPanel({
                 <button
                   type="submit"
                   className="wp-primary-btn"
-                  disabled={!canPublishSelectedTarget || publishingNotice}
+                  disabled={publishingNotice}
                 >
                   {publishingNotice
-                    ? "Publishing..."
+                    ? "Submitting..."
                     : canPublishSelectedTarget
                       ? "Publish Official Notice"
-                      : "Admin Access Required for Target"}
+                      : "Send Announcement Request to Target Admin"}
                 </button>
               </div>
             </form>
@@ -862,7 +907,7 @@ function AdminPanel({
                         </strong>
                         <div className="wp-meta-row" style={{ marginTop: "6px" }}>
                           <small style={{ color: "var(--sc-text-soft)" }}>
-                            {item.author ? `By ${item.author}` : "Official Notice"}
+                            {item.author ? `Published by ${item.author}` : "Official Notice"}
                           </small>
                           {canDeleteItem && (
                             <button

@@ -6,6 +6,7 @@ import {
   addDiscussionReply,
   canManageTarget,
   createAnnouncement,
+  createCommunity,
   createCommunityDiscussion,
   createFile,
   deleteAnnouncement,
@@ -111,6 +112,17 @@ function Communities({
   const [annTag, setAnnTag] = useState("Community Notice");
   const [annSubmitting, setAnnSubmitting] = useState(false);
   const [actionNotice, setActionNotice] = useState("");
+
+  const [showCreateCommunityForm, setShowCreateCommunityForm] = useState(false);
+  const [newCommName, setNewCommName] = useState("");
+  const [newCommCategory, setNewCommCategory] = useState("Technology");
+  const [newCommShort, setNewCommShort] = useState("");
+  const [newCommDesc, setNewCommDesc] = useState("");
+  const [creatingComm, setCreatingComm] = useState(false);
+  const [createCommNotice, setCreateCommNotice] = useState<{
+    type: "error" | "success";
+    text: string;
+  } | null>(null);
 
   const [expandedDiscussionId, setExpandedDiscussionId] = useState<number | null>(
     null
@@ -442,6 +454,86 @@ function Communities({
     }
   };
 
+  const isGlobalAdmin = !isGuest && currentUser?.role === "admin";
+
+  const handleCreateOrRequestCommunity = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isGuest || !currentUser) {
+      setCreateCommNotice({
+        type: "error",
+        text: "Please log in first to create or request a community.",
+      });
+      return;
+    }
+
+    const cleanName = newCommName.trim().replace(/\s+/g, " ");
+    if (cleanName.length < 2) {
+      setCreateCommNotice({
+        type: "error",
+        text: "Community name must be at least 2 characters.",
+      });
+      return;
+    }
+
+    if (
+      communities.some(
+        (c) => c.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+      )
+    ) {
+      setCreateCommNotice({
+        type: "error",
+        text: `Community '${cleanName}' already exists. One name cannot be used twice.`,
+      });
+      return;
+    }
+
+    setCreatingComm(true);
+    setCreateCommNotice(null);
+    try {
+      if (isGlobalAdmin) {
+        const res = await createCommunity({
+          name: cleanName,
+          category: newCommCategory,
+          short: newCommShort.trim(),
+          description: newCommDesc.trim(),
+        });
+        setCommunities((prev) => [...prev, res.community]);
+        onUserUpdated?.(res.user);
+        setCreateCommNotice({
+          type: "success",
+          text: `Community '${res.community.name}' created and you are set as its Admin!`,
+        });
+      } else {
+        await submitUploadRequest({
+          requestType: "create_community",
+          targetType: "community",
+          targetName: cleanName,
+          title: cleanName,
+          category: newCommCategory,
+          short: newCommShort.trim(),
+          description: newCommDesc.trim(),
+        });
+        window.dispatchEvent(new Event("requests-updated"));
+        window.dispatchEvent(new Event("notifications-updated"));
+        setCreateCommNotice({
+          type: "success",
+          text: `Request to create '${cleanName}' sent to Global Admin (Pranjal)! Once approved, you will become its Admin.`,
+        });
+      }
+      setNewCommName("");
+      setNewCommShort("");
+      setNewCommDesc("");
+      setShowCreateCommunityForm(false);
+    } catch (err) {
+      setCreateCommNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not process community request.",
+      });
+    } finally {
+      setCreatingComm(false);
+    }
+  };
+
   const discussionsList = selectedCommunity.discussions ?? [];
   const resourcesList = selectedCommunity.resources ?? [];
   const approvedCommunityFiles = communityFiles.filter(
@@ -577,10 +669,130 @@ function Communities({
               <h2>Explore Communities</h2>
               <p>Discover groups that match your interests and goals.</p>
             </div>
-            <span className="communities-count">
-              {filteredCommunities.length} communities
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="community-join-button"
+                style={{ padding: "10px 16px" }}
+                onClick={() => {
+                  if (isGuest || !currentUser) {
+                    setCreateCommNotice({
+                      type: "error",
+                      text: "Please log in first to create or request a community.",
+                    });
+                    return;
+                  }
+                  setCreateCommNotice(null);
+                  setShowCreateCommunityForm((prev) => !prev);
+                }}
+              >
+                {showCreateCommunityForm
+                  ? "Close Form"
+                  : isGlobalAdmin
+                    ? "+ Create Community"
+                    : "+ Request Community"}
+              </button>
+              <span className="communities-count">
+                {filteredCommunities.length} communities
+              </span>
+            </div>
           </div>
+
+          {createCommNotice && (
+            <div
+              className={`wp-notice ${createCommNotice.type}`}
+              style={{ marginBottom: "16px" }}
+            >
+              {createCommNotice.text}
+            </div>
+          )}
+
+          {showCreateCommunityForm && (
+            <form
+              className="wp-form-card"
+              onSubmit={handleCreateOrRequestCommunity}
+              style={{ marginBottom: "18px" }}
+            >
+              <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
+                {isGlobalAdmin
+                  ? "Create New Community"
+                  : "Request New Community (Global Admin Approval)"}
+              </h3>
+              <p style={{ margin: "0 0 12px", fontSize: "13px", color: "var(--sc-text-soft)" }}>
+                {isGlobalAdmin
+                  ? "Duplicate names across Communities or Universities are not allowed."
+                  : "Your request will go to the Global Admin (Pranjal). Once approved, you automatically become this community's Admin."}
+              </p>
+              <div className="wp-form-grid">
+                <div>
+                  <label className="wp-label" htmlFor="new-comm-name">
+                    Community Name (Unique)
+                  </label>
+                  <input
+                    id="new-comm-name"
+                    className="wp-input"
+                    value={newCommName}
+                    onChange={(e) => setNewCommName(e.target.value)}
+                    placeholder="e.g. AI & Robotics Club"
+                    minLength={2}
+                    maxLength={100}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="wp-label" htmlFor="new-comm-category">
+                    Category
+                  </label>
+                  <select
+                    id="new-comm-category"
+                    className="wp-select"
+                    value={newCommCategory}
+                    onChange={(e) => setNewCommCategory(e.target.value)}
+                  >
+                    <option value="Technology">Technology</option>
+                    <option value="Creative">Creative</option>
+                    <option value="Career">Career</option>
+                    <option value="Academic">Academic</option>
+                    <option value="Sports & Cultural">Sports &amp; Cultural</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="wp-label" htmlFor="new-comm-short">
+                    Short Code (optional)
+                  </label>
+                  <input
+                    id="new-comm-short"
+                    className="wp-input"
+                    value={newCommShort}
+                    onChange={(e) => setNewCommShort(e.target.value)}
+                    placeholder="e.g. AIRC"
+                    maxLength={8}
+                  />
+                </div>
+              </div>
+              <div style={{ marginBottom: "12px" }}>
+                <label className="wp-label" htmlFor="new-comm-desc">
+                  Description
+                </label>
+                <textarea
+                  id="new-comm-desc"
+                  className="wp-textarea"
+                  rows={2}
+                  value={newCommDesc}
+                  onChange={(e) => setNewCommDesc(e.target.value)}
+                  placeholder="What is this community about?"
+                  maxLength={500}
+                />
+              </div>
+              <button type="submit" className="wp-primary-btn" disabled={creatingComm}>
+                {creatingComm
+                  ? "Submitting..."
+                  : isGlobalAdmin
+                    ? "Create Community"
+                    : "Send Request to Global Admin"}
+              </button>
+            </form>
+          )}
 
           <div className="communities-search-row">
             <div className="communities-search">
@@ -601,7 +813,9 @@ function Communities({
           </div>
 
           <div className="communities-category-row">
-            {["All", "Technology", "Creative", "Career"].map((category) => (
+            {Array.from(
+              new Set(["All", "Technology", "Creative", "Career", ...communities.map((c) => c.category)])
+            ).map((category) => (
               <button
                 type="button"
                 key={category}
@@ -1324,7 +1538,12 @@ function Communities({
                               )}
                             </div>
                           </div>
-                          <strong style={{ color: "var(--sc-text)" }}>{item.title}</strong>
+                          <strong style={{ color: "var(--sc-text)", display: "block" }}>{item.title}</strong>
+                          {item.author && (
+                            <small style={{ color: "var(--sc-text-soft)", display: "block", marginTop: "5px" }}>
+                              Published by {item.author}
+                            </small>
+                          )}
                         </div>
                       ))}
                     </div>

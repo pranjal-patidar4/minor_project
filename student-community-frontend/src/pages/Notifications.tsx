@@ -43,7 +43,9 @@ function Notifications({
   const [alerts, setAlerts] = useState<UserNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | "join" | "file" | "announcement">("all");
+  const [typeFilter, setTypeFilter] = useState<
+    "all" | "join" | "file" | "announcement" | "creation"
+  >("all");
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
 
@@ -152,6 +154,12 @@ function Notifications({
   const filteredRequests = useMemo(() => {
     return visibleRequests.filter((req) => {
       if (statusFilter !== "all" && req.status !== statusFilter) return false;
+      if (typeFilter === "creation") {
+        return (
+          req.requestType === "create_community" ||
+          req.requestType === "create_university"
+        );
+      }
       if (typeFilter !== "all" && req.requestType !== typeFilter) return false;
       return true;
     });
@@ -368,6 +376,7 @@ function Notifications({
               {(
                 [
                   { id: "all", label: "All Types" },
+                  { id: "creation", label: "Create Requests" },
                   { id: "join", label: "Join Requests" },
                   { id: "file", label: "File Requests" },
                   { id: "announcement", label: "Announcements" },
@@ -442,7 +451,11 @@ function Notifications({
                         ? "👋 Join Request"
                         : req.requestType === "file"
                           ? "📁 File Request"
-                          : "📢 Announcement Request"}
+                          : req.requestType === "create_community"
+                            ? "✨ New Community Request"
+                            : req.requestType === "create_university"
+                              ? "🏛 New University Request"
+                              : "📢 Announcement Request"}
                     </span>
                     <span className="wp-badge">
                       {req.targetType === "community" ? "👥" : "🏫"} {req.targetName}
@@ -458,9 +471,13 @@ function Notifications({
                 <p style={{ marginBottom: "10px" }}>
                   {req.requestType === "join"
                     ? `${req.requestedBy} wants to join ${req.targetName} (${req.targetType}).`
-                    : req.requestType === "file"
-                      ? `${req.subject || "General"} · ${req.fileType || "PDF"} (${req.size || "1.0 MB"})${req.description ? ` — ${req.description}` : ""}`
-                      : `Tag: ${req.tag || "Campus Update"}`}
+                    : req.requestType === "create_community"
+                      ? `New Community · Category: ${req.category || "Technology"}${req.description ? ` — ${req.description}` : ""}`
+                      : req.requestType === "create_university"
+                        ? `New University · ${req.location || "India"} (${req.orgType || "Institute"})${req.description ? ` — ${req.description}` : ""}`
+                        : req.requestType === "file"
+                          ? `${req.subject || "General"} · ${req.fileType || "PDF"} (${req.size || "1.0 MB"})${req.description ? ` — ${req.description}` : ""}`
+                          : `Tag: ${req.tag || "Campus Update"}`}
                 </p>
 
                 {req.url && (
@@ -495,7 +512,12 @@ function Notifications({
                   </div>
                 )}
 
-                {!isGuest && canManageTarget(currentUser, req.targetType, req.targetName) && req.status === "pending" && (
+                {!isGuest &&
+                  req.status === "pending" &&
+                  ((req.requestType === "create_community" ||
+                    req.requestType === "create_university")
+                    ? currentUser?.role === "admin"
+                    : canManageTarget(currentUser, req.targetType, req.targetName)) && (
                   <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
                     <button
                       type="button"
@@ -507,7 +529,10 @@ function Notifications({
                         ? "Processing..."
                         : req.requestType === "join"
                           ? "Approve Join"
-                          : "Approve & Publish"}
+                          : req.requestType === "create_community" ||
+                              req.requestType === "create_university"
+                            ? "Approve & Create"
+                            : "Approve & Publish"}
                     </button>
                     <button
                       type="button"

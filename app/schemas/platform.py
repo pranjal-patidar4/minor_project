@@ -71,8 +71,26 @@ class CreateEventRequest(BaseModel):
     sourceName: str = Field(default="", max_length=120)
 
 
+class CreateCommunityRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    category: str = Field(default="Technology", min_length=2, max_length=40)
+    short: str = Field(default="", max_length=8)
+    description: str = Field(default="", max_length=500)
+
+
+class CreateUniversityRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    short: str = Field(default="", max_length=12)
+    location: str = Field(..., min_length=2, max_length=120)
+    type: str = Field(default="Private Institute", min_length=2, max_length=60)
+    filterCategory: str = Field(default="Technology", min_length=2, max_length=40)
+    description: str = Field(default="", max_length=500)
+
+
 class CreateUploadRequest(BaseModel):
-    requestType: Literal["file", "announcement", "join"]
+    requestType: Literal[
+        "file", "announcement", "join", "create_community", "create_university"
+    ]
     targetType: Literal["college", "community"]
     targetName: str = Field(..., min_length=2, max_length=120)
     title: str = Field(..., min_length=2, max_length=1000)
@@ -82,6 +100,11 @@ class CreateUploadRequest(BaseModel):
     description: str = Field(default="", max_length=500)
     url: str = Field(default="", max_length=300)
     tag: str = Field(default="Campus Update", max_length=40)
+    category: str = Field(default="", max_length=40)
+    short: str = Field(default="", max_length=12)
+    location: str = Field(default="", max_length=120)
+    orgType: str = Field(default="", max_length=60)
+    filterCategory: str = Field(default="", max_length=40)
 
 
 class ReviewUploadRequest(BaseModel):

@@ -324,9 +324,14 @@ function Announcements({
                             )}
                         </div>
                       </div>
-                      <strong style={{ color: "var(--sc-text)", fontSize: "15px" }}>
+                      <strong style={{ color: "var(--sc-text)", fontSize: "15px", display: "block" }}>
                         {item.title}
                       </strong>
+                      {item.author && (
+                        <small style={{ color: "var(--sc-text-soft)", display: "block", marginTop: "6px" }}>
+                          Published by {item.author}
+                        </small>
+                      )}
                     </div>
                   ))}
                 </div>

@@ -99,6 +99,9 @@ export type DashboardData = {
     id: number;
     title: string;
     tag: string;
+    sourceType?: "college" | "community";
+    sourceName?: string;
+    author?: string;
     time: string;
   }[];
 };
@@ -695,7 +698,7 @@ export type CampusEvent = {
 
 export type UploadRequestItem = {
   id: number;
-  requestType: "file" | "announcement" | "join";
+  requestType: "file" | "announcement" | "join" | "create_community" | "create_university";
   targetType: "college" | "community";
   targetName: string;
   status: "pending" | "approved" | "rejected";
@@ -706,6 +709,11 @@ export type UploadRequestItem = {
   description?: string;
   url?: string;
   tag?: string;
+  category?: string;
+  short?: string;
+  location?: string;
+  orgType?: string;
+  filterCategory?: string;
   requestedBy: string;
   requestedByEmail: string;
   createdAt: string;
@@ -824,7 +832,13 @@ export async function deleteEvent(eventId: number): Promise<{ status: string }> 
 }
 
 export async function fetchUploadRequests(
-  requestType: "all" | "file" | "announcement" | "join" = "all"
+  requestType:
+    | "all"
+    | "file"
+    | "announcement"
+    | "join"
+    | "create_community"
+    | "create_university" = "all"
 ): Promise<UploadRequestItem[]> {
   const params = new URLSearchParams();
   if (requestType !== "all") params.set("request_type", requestType);
@@ -833,7 +847,7 @@ export async function fetchUploadRequests(
 }
 
 export async function submitUploadRequest(payload: {
-  requestType: "file" | "announcement" | "join";
+  requestType: "file" | "announcement" | "join" | "create_community" | "create_university";
   targetType: "college" | "community";
   targetName: string;
   title: string;
@@ -843,8 +857,39 @@ export async function submitUploadRequest(payload: {
   description?: string;
   url?: string;
   tag?: string;
+  category?: string;
+  short?: string;
+  location?: string;
+  orgType?: string;
+  filterCategory?: string;
 }): Promise<UploadRequestItem> {
   return apiFetch<UploadRequestItem>("/requests", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createCommunity(payload: {
+  name: string;
+  category: string;
+  short?: string;
+  description?: string;
+}): Promise<{ community: Community; user: AuthUser }> {
+  return apiFetch<{ community: Community; user: AuthUser }>("/communities", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createUniversity(payload: {
+  name: string;
+  short?: string;
+  location: string;
+  type: string;
+  filterCategory?: string;
+  description?: string;
+}): Promise<{ university: University; user: AuthUser }> {
+  return apiFetch<{ university: University; user: AuthUser }>("/universities", {
     method: "POST",
     body: JSON.stringify(payload),
   });
