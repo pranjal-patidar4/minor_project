@@ -56,7 +56,7 @@ class CreateEventRequest(BaseModel):
 
 
 class CreateUploadRequest(BaseModel):
-    requestType: Literal["file", "announcement"]
+    requestType: Literal["file", "announcement", "join"]
     targetType: Literal["college", "community"]
     targetName: str = Field(..., min_length=2, max_length=120)
     title: str = Field(..., min_length=2, max_length=200)
@@ -75,6 +75,18 @@ class ReviewUploadRequest(BaseModel):
 
 class UpdateUserRoleRequest(BaseModel):
     role: Literal["member", "admin"]
+
+
+class UpdateAdminScopesRequest(BaseModel):
+    adminColleges: list[str] = Field(default_factory=list)
+    adminCommunities: list[str] = Field(default_factory=list)
+
+
+class ManageTargetAdminRequest(BaseModel):
+    targetType: Literal["college", "community"]
+    targetName: str = Field(..., min_length=2, max_length=120)
+    userEmail: str = Field(..., min_length=3, max_length=160)
+    action: Literal["add", "remove"]
 
 
 class ProjectItem(BaseModel):

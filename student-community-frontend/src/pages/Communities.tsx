@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import AdminManagerBox from "../components/AdminManagerBox";
 import Sidebar from "../components/Sidebar";
 import {
   addDiscussionReply,
+  canManageTarget,
+  createAnnouncement,
   createCommunityDiscussion,
+  createFile,
+  fetchAnnouncementsPage,
   fetchCommunities,
+  fetchFiles,
+  fetchUploadRequests,
+  submitUploadRequest,
   toggleJoinCommunity,
+  type AnnouncementItem,
   type AuthUser,
   type Community,
   type DiscussionReply,
+  type StudyFile,
+  type UploadRequestItem,
 } from "../lib/api";
 import "./Communities.css";
 
@@ -18,6 +29,7 @@ type CommunitiesProps = {
   onChat: () => void;
   isGuest?: boolean;
   currentUser?: AuthUser | null;
+  onUserUpdated?: (user: AuthUser) => void;
 };
 
 const fallbackCommunities: Community[] = [
@@ -68,14 +80,18 @@ function Communities({
   onChat,
   isGuest = false,
   currentUser,
+  onUserUpdated,
 }: CommunitiesProps) {
   const [communities, setCommunities] = useState<Community[]>(fallbackCommunities);
+  const [communityFiles, setCommunityFiles] = useState<StudyFile[]>([]);
+  const [communityAnnouncements, setCommunityAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [joinRequests, setJoinRequests] = useState<UploadRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [backendOffline, setBackendOffline] = useState(false);
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
   const [activeTab, setActiveTab] = useState<
-    "discussions" | "resources" | "members"
+    "discussions" | "resources" | "announcements" | "members"
   >("discussions");
   const [selectedId, setSelectedId] = useState(1);
 
@@ -83,6 +99,20 @@ function Communities({
   const [postTitle, setPostTitle] = useState("");
   const [postContent, setPostContent] = useState("");
   const [postTag, setPostTag] = useState("Discussion");
+
+  const [showFileForm, setShowFileForm] = useState(false);
+  const [fileTitle, setFileTitle] = useState("");
+  const [fileSubject, setFileSubject] = useState("Computer Science");
+  const [fileFormat, setFileFormat] = useState("PDF");
+  const [fileSize, setFileSize] = useState("1.5 MB");
+  const [fileUrl, setFileUrl] = useState("");
+  const [fileDesc, setFileDesc] = useState("");
+
+  const [showAnnForm, setShowAnnForm] = useState(false);
+  const [annTitle, setAnnTitle] = useState("");
+  const [annTag, setAnnTag] = useState("Community Notice");
+  const [actionNotice, setActionNotice] = useState("");
+
   const [expandedDiscussionId, setExpandedDiscussionId] = useState<number | null>(
     null
   );
@@ -136,15 +166,39 @@ function Communities({
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    fetchFiles()
+      .then((list) => {
+        if (active) setCommunityFiles(list);
+      })
+      .catch(() => undefined);
+
+    fetchAnnouncementsPage()
+      .then((data) => {
+        if (active) setCommunityAnnouncements(data.announcements);
+      })
+      .catch(() => undefined);
+
+    if (!isGuest && currentUser) {
+      fetchUploadRequests("join")
+        .then((reqs) => {
+          if (active) setJoinRequests(reqs);
+        })
+        .catch(() => undefined);
+    }
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [currentUser, isGuest]);
 
   const selectedCommunity =
     communities.find((community) => community.id === selectedId) ??
     communities[0] ??
     fallbackCommunities[0];
+  const isAdmin =
+    !isGuest &&
+    canManageTarget(currentUser, "community", selectedCommunity.name);
 
   const filteredCommunities = useMemo(() => {
     return communities.filter((community) => {
@@ -181,6 +235,17 @@ function Communities({
     );
   };
 
+  const hasPendingJoinHere =
+    !isGuest &&
+    currentUser &&
+    joinRequests.some(
+      (r) =>
+        r.status === "pending" &&
+        r.targetType === "community" &&
+        r.targetName === selectedCommunity.name &&
+        r.requestedByEmail === currentUser.email
+    );
+
   const handleJoin = async () => {
     if (isGuest || !currentUser) {
       alert("Please create an account or log in to join a community.");
@@ -188,9 +253,28 @@ function Communities({
     }
 
     setActionError("");
+    setActionNotice("");
     try {
-      const updated = await toggleJoinCommunity(selectedCommunity.id);
-      updateCommunityInState(updated);
+      if (selectedCommunity.status === "Joined" || isAdmin) {
+        const updated = await toggleJoinCommunity(selectedCommunity.id);
+        updateCommunityInState(updated);
+      } else if (hasPendingJoinHere) {
+        setActionNotice(
+          `Your join request for ${selectedCommunity.name} is already pending admin approval.`
+        );
+      } else {
+        const created = await submitUploadRequest({
+          requestType: "join",
+          targetType: "community",
+          targetName: selectedCommunity.name,
+          title: `Join request for ${selectedCommunity.name}`,
+        });
+        setJoinRequests((prev) => [created, ...prev]);
+        window.dispatchEvent(new Event("requests-updated"));
+        setActionNotice(
+          `Join request sent to ${selectedCommunity.name} admins! Check Notifications for approval.`
+        );
+      }
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not update membership."
@@ -241,8 +325,100 @@ function Communities({
     }
   };
 
+  const handleCommunityFileSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isGuest || !currentUser) {
+      setActionError("Please log in to upload or request a community file.");
+      return;
+    }
+    setActionError("");
+    setActionNotice("");
+    try {
+      if (isAdmin) {
+        const created = await createFile({
+          title: fileTitle.trim(),
+          subject: fileSubject.trim() || "General",
+          fileType: fileFormat,
+          size: fileSize.trim() || "1.0 MB",
+          description: fileDesc.trim(),
+          url: fileUrl.trim(),
+          sourceType: "community",
+          sourceName: selectedCommunity.name,
+        });
+        setCommunityFiles((prev) => [created, ...prev]);
+        setActionNotice(`File published to ${selectedCommunity.name}!`);
+      } else {
+        await submitUploadRequest({
+          requestType: "file",
+          targetType: "community",
+          targetName: selectedCommunity.name,
+          title: fileTitle.trim(),
+          subject: fileSubject.trim() || "General",
+          fileType: fileFormat,
+          size: fileSize.trim() || "1.0 MB",
+          description: fileDesc.trim(),
+          url: fileUrl.trim(),
+        });
+        window.dispatchEvent(new Event("requests-updated"));
+        setActionNotice(
+          `File upload request sent to ${selectedCommunity.name} admins! Check Notifications for status.`
+        );
+      }
+      setFileTitle("");
+      setFileUrl("");
+      setFileDesc("");
+      setShowFileForm(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not submit file.");
+    }
+  };
+
+  const handleCommunityAnnouncementSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isGuest || !currentUser) {
+      setActionError("Please log in to upload or request a community announcement.");
+      return;
+    }
+    setActionError("");
+    setActionNotice("");
+    try {
+      if (isAdmin) {
+        const created = await createAnnouncement({
+          title: annTitle.trim(),
+          tag: annTag.trim() || "Community Notice",
+          sourceType: "community",
+          sourceName: selectedCommunity.name,
+        });
+        setCommunityAnnouncements((prev) => [created, ...prev]);
+        setActionNotice(`Announcement published for ${selectedCommunity.name}!`);
+      } else {
+        await submitUploadRequest({
+          requestType: "announcement",
+          targetType: "community",
+          targetName: selectedCommunity.name,
+          title: annTitle.trim(),
+          tag: annTag.trim() || "Community Notice",
+        });
+        window.dispatchEvent(new Event("requests-updated"));
+        setActionNotice(
+          `Announcement request sent to ${selectedCommunity.name} admins! Check Notifications for status.`
+        );
+      }
+      setAnnTitle("");
+      setShowAnnForm(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not submit announcement.");
+    }
+  };
+
   const discussionsList = selectedCommunity.discussions ?? [];
   const resourcesList = selectedCommunity.resources ?? [];
+  const approvedCommunityFiles = communityFiles.filter(
+    (f) => f.sourceName === selectedCommunity.name
+  );
+  const approvedCommunityAnnouncements = communityAnnouncements.filter(
+    (a) => a.sourceName === selectedCommunity.name
+  );
   const peopleList = selectedCommunity.people ?? [];
   const moderatorName = selectedCommunity.moderator || "Moderator";
 
@@ -518,6 +694,12 @@ function Communities({
             </div>
           )}
 
+          {actionNotice && (
+            <div className="wp-notice success" style={{ marginBottom: "16px" }}>
+              {actionNotice}
+            </div>
+          )}
+
           <div className="community-detail-banner">
             <div className={`detail-community-icon ${selectedCommunity.color}`}>
               {selectedCommunity.initials}
@@ -533,17 +715,53 @@ function Communities({
               </div>
             </div>
 
-            <button
-              type="button"
-              className={`community-join-button ${
-                selectedCommunity.status === "Joined" ? "leave-button" : ""
-              }`}
-              onClick={handleJoin}
-            >
-              {selectedCommunity.status === "Joined"
-                ? "✓ Joined"
-                : "＋ Join Community"}
-            </button>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="community-view-button"
+                style={{ width: "auto", padding: "9px 14px" }}
+                onClick={() => {
+                  setActiveTab("resources");
+                  setShowFileForm((prev) => !prev);
+                }}
+              >
+                {isAdmin ? "📁 Upload File" : "📁 Request File"}
+              </button>
+              <button
+                type="button"
+                className="community-view-button"
+                style={{ width: "auto", padding: "9px 14px" }}
+                onClick={() => {
+                  setActiveTab("announcements");
+                  setShowAnnForm((prev) => !prev);
+                }}
+              >
+                {isAdmin ? "📢 Upload Announcement" : "📢 Request Announcement"}
+              </button>
+              <button
+                type="button"
+                className="community-view-button"
+                style={{ width: "auto", padding: "9px 14px" }}
+                onClick={() => setActiveTab("members")}
+              >
+                👑 Group Admins
+              </button>
+              <button
+                type="button"
+                className={`community-join-button ${
+                  selectedCommunity.status === "Joined" ? "leave-button" : ""
+                }`}
+                onClick={handleJoin}
+              >
+                {selectedCommunity.status === "Joined"
+                  ? "✓ Joined"
+                  : hasPendingJoinHere
+                    ? "⏳ Join Requested"
+                    : isAdmin
+                      ? "＋ Join Community"
+                      : "＋ Request to Join"}
+              </button>
+            </div>
           </div>
 
           <div className="community-workspace-grid">
@@ -562,6 +780,13 @@ function Communities({
                   onClick={() => setActiveTab("resources")}
                 >
                   <span>▣</span> Resources
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === "announcements" ? "tab-active" : ""}
+                  onClick={() => setActiveTab("announcements")}
+                >
+                  <span>📢</span> Announcements
                 </button>
                 <button
                   type="button"
@@ -796,10 +1021,123 @@ function Communities({
                   <div className="discussion-heading">
                     <div>
                       <h3>Shared Resources</h3>
-                      <p>Useful learning material shared by members.</p>
+                      <p>Files &amp; study notes for {selectedCommunity.name}.</p>
                     </div>
-                    <span>{resourcesList.length} files</span>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      <span>{resourcesList.length + approvedCommunityFiles.length} files</span>
+                      {!isGuest && currentUser && (
+                        <button
+                          type="button"
+                          className="community-join-button"
+                          style={{ padding: "8px 14px" }}
+                          onClick={() => setShowFileForm((prev) => !prev)}
+                        >
+                          {showFileForm
+                            ? "Close"
+                            : isAdmin
+                              ? "+ Upload File"
+                              : "+ Request File Upload"}
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {showFileForm && (
+                    <form
+                      onSubmit={handleCommunityFileSubmit}
+                      className="wp-form-card"
+                      style={{ marginBottom: "16px" }}
+                    >
+                      <h4 style={{ marginTop: 0, color: "var(--sc-text)" }}>
+                        {isAdmin
+                          ? `Upload File to ${selectedCommunity.name}`
+                          : `Request File Upload to ${selectedCommunity.name}`}
+                      </h4>
+                      <div className="wp-form-grid">
+                        <input
+                          className="wp-input"
+                          placeholder="File title..."
+                          value={fileTitle}
+                          onChange={(e) => setFileTitle(e.target.value)}
+                          required
+                        />
+                        <input
+                          className="wp-input"
+                          placeholder="Subject..."
+                          value={fileSubject}
+                          onChange={(e) => setFileSubject(e.target.value)}
+                          required
+                        />
+                        <select
+                          className="wp-select"
+                          value={fileFormat}
+                          onChange={(e) => setFileFormat(e.target.value)}
+                        >
+                          <option value="PDF">PDF</option>
+                          <option value="DOCX">DOCX</option>
+                          <option value="PPT">PPT</option>
+                          <option value="LINK">LINK</option>
+                        </select>
+                        <input
+                          className="wp-input"
+                          placeholder="Size (e.g. 1.5 MB)"
+                          value={fileSize}
+                          onChange={(e) => setFileSize(e.target.value)}
+                        />
+                      </div>
+                      <input
+                        className="wp-input"
+                        placeholder="Resource link (optional)..."
+                        value={fileUrl}
+                        onChange={(e) => setFileUrl(e.target.value)}
+                        style={{ marginBottom: "10px" }}
+                      />
+                      <textarea
+                        className="wp-textarea"
+                        rows={2}
+                        placeholder="Description..."
+                        value={fileDesc}
+                        onChange={(e) => setFileDesc(e.target.value)}
+                        style={{ marginBottom: "10px" }}
+                      />
+                      <button type="submit" className="wp-primary-btn">
+                        {isAdmin ? "Publish File" : "Send File Request to Admin"}
+                      </button>
+                    </form>
+                  )}
+
+                  {approvedCommunityFiles.map((file) => (
+                    <div className="resource-item" key={`file-${file.id}`}>
+                      <div className="resource-file-icon">{file.fileType}</div>
+                      <div className="resource-info">
+                        <strong>{file.title}</strong>
+                        <span>
+                          {file.subject} · {file.size} · By {file.author}
+                        </span>
+                      </div>
+                      {file.url ? (
+                        <a
+                          href={file.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="wp-secondary-btn"
+                          style={{ textDecoration: "none" }}
+                        >
+                          Open →
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            alert(`${file.title} (${file.fileType}, ${file.size})`)
+                          }
+                          aria-label={`View ${file.title}`}
+                        >
+                          ↓
+                        </button>
+                      )}
+                    </div>
+                  ))}
 
                   {resourcesList.map((resource, index) => (
                     <div className="resource-item" key={index}>
@@ -827,8 +1165,104 @@ function Communities({
                 </div>
               )}
 
+              {activeTab === "announcements" && (
+                <div className="community-resources">
+                  <div className="discussion-heading">
+                    <div>
+                      <h3>Community Announcements</h3>
+                      <p>Official notices for {selectedCommunity.name}.</p>
+                    </div>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      <span>{approvedCommunityAnnouncements.length} notices</span>
+                      {!isGuest && currentUser && (
+                        <button
+                          type="button"
+                          className="community-join-button"
+                          style={{ padding: "8px 14px" }}
+                          onClick={() => setShowAnnForm((prev) => !prev)}
+                        >
+                          {showAnnForm
+                            ? "Close"
+                            : isAdmin
+                              ? "+ Upload Announcement"
+                              : "+ Request Announcement"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {showAnnForm && (
+                    <form
+                      onSubmit={handleCommunityAnnouncementSubmit}
+                      className="wp-form-card"
+                      style={{ marginBottom: "16px" }}
+                    >
+                      <h4 style={{ marginTop: 0, color: "var(--sc-text)" }}>
+                        {isAdmin
+                          ? `Publish Announcement for ${selectedCommunity.name}`
+                          : `Request Announcement for ${selectedCommunity.name}`}
+                      </h4>
+                      <div className="wp-form-grid">
+                        <input
+                          className="wp-input"
+                          placeholder="Announcement message..."
+                          value={annTitle}
+                          onChange={(e) => setAnnTitle(e.target.value)}
+                          required
+                        />
+                        <input
+                          className="wp-input"
+                          placeholder="Tag (e.g. Meetup, Hackathon)"
+                          value={annTag}
+                          onChange={(e) => setAnnTag(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <button type="submit" className="wp-primary-btn">
+                        {isAdmin ? "Publish Announcement" : "Send Request to Admin"}
+                      </button>
+                    </form>
+                  )}
+
+                  {approvedCommunityAnnouncements.length === 0 ? (
+                    <p style={{ color: "var(--sc-text-soft)", fontSize: "14px" }}>
+                      No announcements for {selectedCommunity.name} yet.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {approvedCommunityAnnouncements.map((item) => (
+                        <div
+                          key={item.id}
+                          style={{
+                            padding: "14px",
+                            borderRadius: "12px",
+                            background: "var(--sc-surface-alt)",
+                            border: "1px solid var(--sc-border)",
+                          }}
+                        >
+                          <div className="wp-meta-row" style={{ marginBottom: "4px" }}>
+                            <span className="wp-badge">{item.tag}</span>
+                            <span>{item.time}</span>
+                          </div>
+                          <strong style={{ color: "var(--sc-text)" }}>{item.title}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {activeTab === "members" && (
                 <div className="community-members">
+                  <AdminManagerBox
+                    targetType="community"
+                    targetName={selectedCommunity.name}
+                    currentUser={currentUser}
+                    isGuest={isGuest}
+                    onUserUpdated={onUserUpdated}
+                    onAdminsChanged={loadCommunities}
+                  />
+
                   <div className="discussion-heading">
                     <div>
                       <h3>Community Members</h3>

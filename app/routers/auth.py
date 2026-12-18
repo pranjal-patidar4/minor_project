@@ -15,6 +15,7 @@ from app.core.security import (
     verify_password,
 )
 from app.schemas.auth import (
+    SUPER_ADMIN_EMAILS,
     LoginRequest,
     RegisterRequest,
     TokenResponse,
@@ -73,7 +74,9 @@ async def register(
         "email": payload.email,
         "full_name": payload.full_name,
         "hashed_password": hashed_password,
-        "role": "member",
+        "role": "admin" if payload.email in SUPER_ADMIN_EMAILS else "member",
+        "adminColleges": [],
+        "adminCommunities": [],
         "is_active": True,
         "created_at": now,
         "updated_at": now,

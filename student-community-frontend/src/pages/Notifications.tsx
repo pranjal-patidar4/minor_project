@@ -1,0 +1,385 @@
+import { useEffect, useMemo, useState } from "react";
+import Sidebar from "../components/Sidebar";
+import {
+  canManageTarget,
+  fetchUploadRequests,
+  isAnyAdmin,
+  reviewUploadRequest,
+  type AuthUser,
+  type UploadRequestItem,
+} from "../lib/api";
+import "./Dashboard.css";
+import "./WorkspacePages.css";
+
+type NotificationsProps = {
+  onLogout: () => void;
+  onDashboard: () => void;
+  onCampus: () => void;
+  onCommunities: () => void;
+  onChat: () => void;
+  onProfile: () => void;
+  currentUser?: AuthUser | null;
+  isGuest?: boolean;
+};
+
+function Notifications({
+  onLogout,
+  onDashboard,
+  onCampus,
+  onCommunities,
+  onChat,
+  onProfile,
+  currentUser,
+  isGuest = false,
+}: NotificationsProps) {
+  const isAdmin = !isGuest && isAnyAdmin(currentUser);
+
+  const [requests, setRequests] = useState<UploadRequestItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "join" | "file" | "announcement">("all");
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
+
+  const loadRequests = () => {
+    if (isGuest || !currentUser) {
+      setLoading(false);
+      return;
+    }
+    fetchUploadRequests("all")
+      .then((list) => setRequests(list))
+      .catch(() => setRequests([]))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (isGuest || !currentUser) {
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchUploadRequests("all")
+      .then((list) => {
+        if (active) setRequests(list);
+      })
+      .catch(() => {
+        if (active) setRequests([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, isGuest]);
+
+  const visibleRequests = useMemo(
+    () => (!isGuest && currentUser ? requests : []),
+    [isGuest, currentUser, requests]
+  );
+
+  const counts = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let rejected = 0;
+    for (const r of visibleRequests) {
+      if (r.status === "pending") pending += 1;
+      else if (r.status === "approved") approved += 1;
+      else if (r.status === "rejected") rejected += 1;
+    }
+    return { total: visibleRequests.length, pending, approved, rejected };
+  }, [visibleRequests]);
+
+  const filteredRequests = useMemo(() => {
+    return visibleRequests.filter((req) => {
+      if (statusFilter !== "all" && req.status !== statusFilter) return false;
+      if (typeFilter !== "all" && req.requestType !== typeFilter) return false;
+      return true;
+    });
+  }, [visibleRequests, statusFilter, typeFilter]);
+
+  const handleReview = async (requestId: number, action: "approve" | "reject") => {
+    setReviewingId(requestId);
+    setFeedback(null);
+    try {
+      const result = await reviewUploadRequest(requestId, action);
+      setRequests((prev) =>
+        prev.map((item) => (item.id === requestId ? result.request : item))
+      );
+      window.dispatchEvent(new Event("requests-updated"));
+      setFeedback({
+        type: "success",
+        text:
+          action === "approve"
+            ? "Request approved and published!"
+            : "Request rejected.",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not update request.",
+      });
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  return (
+    <div className="dashboard-layout">
+      <Sidebar
+        onLogout={onLogout}
+        onDashboardClick={onDashboard}
+        onCampusClick={onCampus}
+        onCommunitiesClick={onCommunities}
+        onChatClick={onChat}
+        onProfileClick={onProfile}
+        activePage="notifications"
+      />
+
+      <main className="dashboard-main">
+        <header className="dashboard-header">
+          <div>
+            <h2>Notifications &amp; Requests</h2>
+            <p>
+              {isAdmin
+                ? "All incoming join, file upload, and announcement requests sent to College & Community admins"
+                : "Track all join, file upload, and announcement requests you submitted to admins"}
+            </p>
+          </div>
+          <div className="wp-header-actions">
+            {!isGuest && currentUser && (
+              <button
+                type="button"
+                className="wp-secondary-btn"
+                onClick={loadRequests}
+              >
+                Refresh
+              </button>
+            )}
+            <span className="wp-badge">{counts.pending} Pending</span>
+          </div>
+        </header>
+
+        <section className="wp-banner">
+          <div>
+            <span className="wp-banner-tag">REQUEST CENTER</span>
+            <h1>
+              {isAdmin ? "Incoming Approval Notifications" : "Your Request Notifications"}
+            </h1>
+            <p>
+              {isAdmin
+                ? "Review, approve, or reject student requests for notes and announcements in one place."
+                : "See when College or Community admins approve or review your submitted requests."}
+            </p>
+          </div>
+          <div className="wp-badge" style={{ background: "rgba(255,255,255,0.2)", color: "#fff" }}>
+            {counts.total} Total Requests
+          </div>
+        </section>
+
+        {feedback && (
+          <div className={`wp-notice ${feedback.type}`}>{feedback.text}</div>
+        )}
+
+        <section className="dashboard-stats" style={{ marginBottom: "20px" }}>
+          <div className="dashboard-card">
+            <div className="stat-icon purple">🔔</div>
+            <h3>Total Requests</h3>
+            <h2>{counts.total.toString().padStart(2, "0")}</h2>
+            <p>All file &amp; announcement requests</p>
+          </div>
+          <div className="dashboard-card">
+            <div className="stat-icon orange">⏳</div>
+            <h3>Pending</h3>
+            <h2>{counts.pending.toString().padStart(2, "0")}</h2>
+            <p>Waiting for admin review</p>
+          </div>
+          <div className="dashboard-card">
+            <div className="stat-icon green">✅</div>
+            <h3>Approved</h3>
+            <h2>{counts.approved.toString().padStart(2, "0")}</h2>
+            <p>Published to students</p>
+          </div>
+          <div className="dashboard-card">
+            <div className="stat-icon blue">❌</div>
+            <h3>Rejected</h3>
+            <h2>{counts.rejected.toString().padStart(2, "0")}</h2>
+            <p>Declined by admin</p>
+          </div>
+        </section>
+
+        {!isGuest && currentUser && (
+          <div className="wp-toolbar">
+            <div className="wp-chips">
+              {(["all", "pending", "approved", "rejected"] as const).map((status) => (
+                <button
+                  type="button"
+                  key={status}
+                  className={`wp-chip ${statusFilter === status ? "active" : ""}`}
+                  onClick={() => setStatusFilter(status)}
+                >
+                  {status.charAt(0).toUpperCase() + status.slice(1)}
+                </button>
+              ))}
+            </div>
+
+            <div className="wp-chips">
+              {(
+                [
+                  { id: "all", label: "All Types" },
+                  { id: "join", label: "Join Requests" },
+                  { id: "file", label: "File Requests" },
+                  { id: "announcement", label: "Announcements" },
+                ] as const
+              ).map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={`wp-chip ${typeFilter === item.id ? "active" : ""}`}
+                  onClick={() => setTypeFilter(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isGuest || !currentUser ? (
+          <div className="wp-card">
+            <h3>Sign in to view notifications</h3>
+            <p>
+              Login with your student or admin account to view file and announcement requests.
+            </p>
+            <button type="button" className="wp-primary-btn" onClick={onLogout}>
+              Go to Login →
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="wp-card">
+            <h3>Loading request notifications...</h3>
+          </div>
+        ) : filteredRequests.length === 0 ? (
+          <div className="wp-card">
+            <h3>No requests found</h3>
+            <p>
+              {isAdmin
+                ? "No student file or announcement requests match this filter yet."
+                : "You have not submitted any requests matching this filter yet. You can request uploads from Files / Notes or Announcements."}
+            </p>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="wp-secondary-btn"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent("navigate-page", { detail: "files" }))
+                }
+              >
+                Open Files / Notes →
+              </button>
+              <button
+                type="button"
+                className="wp-secondary-btn"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent("navigate-page", { detail: "announcements" })
+                  )
+                }
+              >
+                Open Announcements →
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+            {filteredRequests.map((req) => (
+              <article className="wp-card" key={req.id}>
+                <div className="wp-meta-row" style={{ marginBottom: "8px", flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <span className="wp-badge">
+                      {req.requestType === "join"
+                        ? "👋 Join Request"
+                        : req.requestType === "file"
+                          ? "📁 File Request"
+                          : "📢 Announcement Request"}
+                    </span>
+                    <span className="wp-badge">
+                      {req.targetType === "community" ? "👥" : "🏫"} {req.targetName}
+                    </span>
+                    <span className="wp-badge">{req.status.toUpperCase()}</span>
+                  </div>
+                  <span>
+                    From {req.requestedBy} ({req.requestedByEmail}) · {req.createdAt}
+                  </span>
+                </div>
+
+                <h3>{req.title}</h3>
+                <p style={{ marginBottom: "10px" }}>
+                  {req.requestType === "join"
+                    ? `${req.requestedBy} wants to join ${req.targetName} (${req.targetType}).`
+                    : req.requestType === "file"
+                      ? `${req.subject || "General"} · ${req.fileType || "PDF"} (${req.size || "1.0 MB"})${req.description ? ` — ${req.description}` : ""}`
+                      : `Tag: ${req.tag || "Campus Update"}`}
+                </p>
+
+                {req.url && (
+                  <p style={{ marginBottom: "10px", fontSize: "13px" }}>
+                    Link:{" "}
+                    <a
+                      href={req.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: "var(--sc-accent-text)" }}
+                    >
+                      {req.url}
+                    </a>
+                  </p>
+                )}
+
+                {req.status !== "pending" && req.reviewedBy && (
+                  <div className="wp-meta-row">
+                    <span>
+                      Reviewed by {req.reviewedBy}
+                      {req.reviewedAt ? ` on ${req.reviewedAt}` : ""}
+                    </span>
+                    {req.reviewNote && <span>Note: {req.reviewNote}</span>}
+                  </div>
+                )}
+
+                {!isGuest && canManageTarget(currentUser, req.targetType, req.targetName) && req.status === "pending" && (
+                  <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
+                    <button
+                      type="button"
+                      className="wp-primary-btn"
+                      disabled={reviewingId === req.id}
+                      onClick={() => handleReview(req.id, "approve")}
+                    >
+                      {reviewingId === req.id
+                        ? "Processing..."
+                        : req.requestType === "join"
+                          ? "Approve Join"
+                          : "Approve & Publish"}
+                    </button>
+                    <button
+                      type="button"
+                      className="wp-secondary-btn"
+                      disabled={reviewingId === req.id}
+                      onClick={() => handleReview(req.id, "reject")}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default Notifications;

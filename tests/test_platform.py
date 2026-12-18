@@ -173,7 +173,7 @@ def test_files_announcements_admin_and_profile_settings(client, fake_db) -> None
     )
     assert ann_req.status_code == 201
 
-    # Promote user to admin to publish directly & review requests
+    # Regular member cannot promote themselves
     overview = client.get("/admin/overview")
     assert overview.status_code == 200
     assert overview.json()["counts"]["users"] == 1
@@ -181,9 +181,30 @@ def test_files_announcements_admin_and_profile_settings(client, fake_db) -> None
     assert "hashed_password" not in overview.json()["users"][0]
 
     user_id = overview.json()["users"][0]["id"]
-    role_resp = client.patch(
+    self_promote = client.patch(
         f"/admin/users/{user_id}/role",
         headers=headers,
+        json={"role": "admin"},
+    )
+    assert self_promote.status_code == 403
+
+    # Owner Super Admin (pranjal@example.com) automatically gets admin role
+    owner_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "pranjal_owner",
+            "email": "pranjal@example.com",
+            "password": "StrongPass123!",
+            "full_name": "Pranjal",
+        },
+    )
+    assert owner_reg.status_code == 201
+    assert owner_reg.json()["user"]["role"] == "admin"
+    owner_headers = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+
+    role_resp = client.patch(
+        f"/admin/users/{user_id}/role",
+        headers=owner_headers,
         json={"role": "admin"},
     )
     assert role_resp.status_code == 200
@@ -490,3 +511,321 @@ def test_dashboard_matches_communities_chats_files_and_announcements(client, fak
     assert dash["stats"]["students"] == 1
     assert dash["stats"]["announcements"] == len(anns["announcements"]) == 2
     assert [a["title"] for a in dash["announcements"]] == [a["title"] for a in anns["announcements"]]
+
+
+def test_scoped_college_and_community_admin_permissions(client) -> None:
+    owner_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "pranjal_admin",
+            "email": "pranjal@exmaple.com",
+            "password": "StrongPass123!",
+            "full_name": "Pranjal Owner",
+        },
+    )
+    assert owner_reg.status_code == 201
+    assert owner_reg.json()["user"]["role"] == "admin"
+    owner_headers = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+
+    reg = client.post(
+        "/auth/register",
+        json={
+            "username": "scoped_admin",
+            "email": "scoped@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Scoped Admin",
+        },
+    )
+    user_id = reg.json()["user"]["id"]
+    scoped_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    student_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "regular_stu",
+            "email": "stu@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Regular Student",
+        },
+    )
+    stu_headers = {"Authorization": f"Bearer {student_reg.json()['access_token']}"}
+
+    # Regular member cannot assign scopes
+    assert (
+        client.patch(
+            f"/admin/users/{user_id}/scopes",
+            headers=scoped_headers,
+            json={"adminColleges": ["Acropolis Institute"], "adminCommunities": []},
+        ).status_code
+        == 403
+    )
+
+    # Super Admin assigns scoped_admin via WhatsApp-style /admins/manage
+    add_college = client.post(
+        "/admins/manage",
+        headers=owner_headers,
+        json={
+            "targetType": "college",
+            "targetName": "Acropolis Institute",
+            "userEmail": "scoped@campus.edu",
+            "action": "add",
+        },
+    )
+    assert add_college.status_code == 200
+    assert add_college.json()["adminColleges"] == ["Acropolis Institute"]
+
+    add_comm = client.post(
+        "/admins/manage",
+        headers=owner_headers,
+        json={
+            "targetType": "community",
+            "targetName": "Coding & Development",
+            "userEmail": "scoped@campus.edu",
+            "action": "add",
+        },
+    )
+    assert add_comm.status_code == 200
+    assert add_comm.json()["adminCommunities"] == ["Coding & Development"]
+
+    # Super Admin cannot be removed
+    assert (
+        client.post(
+            "/admins/manage",
+            headers=owner_headers,
+            json={
+                "targetType": "community",
+                "targetName": "Coding & Development",
+                "userEmail": "pranjal@exmaple.com",
+                "action": "remove",
+            },
+        ).status_code
+        == 400
+    )
+
+    # Can publish directly to assigned college & community
+    assert (
+        client.post(
+            "/announcements",
+            headers=scoped_headers,
+            json={
+                "title": "Acropolis Exam Notice",
+                "tag": "Exam",
+                "sourceType": "college",
+                "sourceName": "Acropolis Institute",
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/files",
+            headers=scoped_headers,
+            json={
+                "title": "Coding Notes",
+                "subject": "DSA",
+                "sourceType": "community",
+                "sourceName": "Coding & Development",
+            },
+        ).status_code
+        == 201
+    )
+
+    # Cannot publish to unassigned community
+    assert (
+        client.post(
+            "/files",
+            headers=scoped_headers,
+            json={
+                "title": "Unauthorized Notes",
+                "subject": "ML",
+                "sourceType": "community",
+                "sourceName": "Data Science Hub",
+            },
+        ).status_code
+        == 403
+    )
+
+    # Scoped admin can promote another student in their assigned community, blocked in unassigned
+    assert (
+        client.post(
+            "/admins/manage",
+            headers=scoped_headers,
+            json={
+                "targetType": "community",
+                "targetName": "Coding & Development",
+                "userEmail": "stu@campus.edu",
+                "action": "add",
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/admins/manage",
+            headers=scoped_headers,
+            json={
+                "targetType": "community",
+                "targetName": "Data Science Hub",
+                "userEmail": "stu@campus.edu",
+                "action": "add",
+            },
+        ).status_code
+        == 403
+    )
+
+    # Remove stu from Coding & Development before testing student request
+    assert (
+        client.post(
+            "/admins/manage",
+            headers=scoped_headers,
+            json={
+                "targetType": "community",
+                "targetName": "Coding & Development",
+                "userEmail": "stu@campus.edu",
+                "action": "remove",
+            },
+        ).status_code
+        == 200
+    )
+
+    # Student sends 1 request to Coding & Development and 1 to Data Science Hub
+    req_ok = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "announcement",
+            "targetType": "community",
+            "targetName": "Coding & Development",
+            "title": "Hackathon Prep Session",
+            "tag": "Event",
+        },
+    )
+    req_other = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "announcement",
+            "targetType": "community",
+            "targetName": "Data Science Hub",
+            "title": "ML Study Group",
+            "tag": "Study",
+        },
+    )
+    assert req_ok.status_code == 201
+    assert req_other.status_code == 201
+
+    # Scoped admin sees only their target request in /requests
+    visible_reqs = client.get("/requests", headers=scoped_headers).json()
+    assert [r["targetName"] for r in visible_reqs] == ["Coding & Development"]
+
+    # Can approve assigned community request, blocked on unassigned community request
+    assert (
+        client.post(
+            f"/requests/{req_ok.json()['id']}/review",
+            headers=scoped_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/requests/{req_other.json()['id']}/review",
+            headers=scoped_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 403
+    )
+
+
+def test_join_requests_for_community_and_college_approved_by_admin(client, fake_db) -> None:
+    fake_db["universities"].docs.append(
+        {
+            "id": 1,
+            "name": "Acropolis Institute",
+            "short": "AI",
+            "location": "Indore",
+            "type": "Private Institute",
+            "color": "acropolis",
+            "description": "Engineering campus",
+        }
+    )
+    fake_db["communities"].docs.append(
+        {
+            "id": 1,
+            "name": "Coding & Development",
+            "category": "Technology",
+            "short": "CD",
+            "description": "Developers community",
+            "members": 10,
+            "color": "cc-purple",
+            "initials": "CD",
+            "status": "Public",
+            "moderator": "Alex",
+            "memberEmails": [],
+            "discussions": [],
+            "resources": [],
+            "people": [],
+        }
+    )
+
+    owner_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "owner_pranjal",
+            "email": "pranjal@example.com",
+            "password": "StrongPass123!",
+            "full_name": "Pranjal",
+        },
+    )
+    owner_headers = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+    stu_headers = _auth_headers(client)
+
+    comm_join = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "join",
+            "targetType": "community",
+            "targetName": "Coding & Development",
+            "title": "Join request for Coding & Development",
+        },
+    )
+    assert comm_join.status_code == 201
+
+    col_join = client.post(
+        "/requests",
+        headers=stu_headers,
+        json={
+            "requestType": "join",
+            "targetType": "college",
+            "targetName": "Acropolis Institute",
+            "title": "Join request for Acropolis Institute",
+        },
+    )
+    assert col_join.status_code == 201
+
+    # Admin sees both join requests in /requests?request_type=join
+    pending_joins = client.get("/requests?request_type=join", headers=owner_headers).json()
+    assert len(pending_joins) == 2
+
+    # Admin approves community join -> student becomes Joined
+    approve_comm = client.post(
+        f"/requests/{comm_join.json()['id']}/review",
+        headers=owner_headers,
+        json={"action": "approve"},
+    )
+    assert approve_comm.status_code == 200
+    assert approve_comm.json()["published"]["members"] == 11
+    comms = client.get("/communities", headers=stu_headers).json()
+    assert comms[0]["status"] == "Joined"
+
+    # Admin approves college join -> student becomes Joined in /universities
+    approve_col = client.post(
+        f"/requests/{col_join.json()['id']}/review",
+        headers=owner_headers,
+        json={"action": "approve"},
+    )
+    assert approve_col.status_code == 200
+    unis = client.get("/universities", headers=stu_headers).json()
+    assert unis[0]["isJoined"] is True
+    assert unis[0]["memberCount"] == 1

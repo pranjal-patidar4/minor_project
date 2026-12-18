@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
 import {
+  canManageTarget,
   cleanupFakeContent,
   createAnnouncement,
   fetchAdminOverview,
+  isAnyAdmin,
   reviewUploadRequest,
+  updateUserAdminScopes,
   updateUserRole,
   type AdminOverview,
   type AuthUser,
@@ -21,6 +24,7 @@ type AdminPanelProps = {
   onProfile: () => void;
   currentUser?: AuthUser | null;
   isGuest?: boolean;
+  onUserUpdated?: (user: AuthUser) => void;
 };
 
 function AdminPanel({
@@ -32,8 +36,10 @@ function AdminPanel({
   onProfile,
   currentUser,
   isGuest = false,
+  onUserUpdated,
 }: AdminPanelProps) {
-  const isAdmin = !isGuest && currentUser?.role === "admin";
+  const isGlobalAdmin = !isGuest && currentUser?.role === "admin";
+  const hasAnyAdminRole = !isGuest && isAnyAdmin(currentUser);
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,7 +49,20 @@ function AdminPanel({
   const [sourceName, setSourceName] = useState("Acropolis Institute");
   const [cleaning, setCleaning] = useState(false);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+
+  const [selectedUserId, setSelectedUserId] = useState<string>("");
+  const [assignedColleges, setAssignedColleges] = useState<string[]>([]);
+  const [assignedCommunities, setAssignedCommunities] = useState<string[]>([]);
+  const [savingScopes, setSavingScopes] = useState(false);
+
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
+
+  const syncScopeSelection = (user: AuthUser | undefined) => {
+    if (!user) return;
+    setSelectedUserId(user.id);
+    setAssignedColleges(user.adminColleges || []);
+    setAssignedCommunities(user.adminCommunities || []);
+  };
 
   const loadOverview = () => {
     fetchAdminOverview()
@@ -53,6 +72,20 @@ function AdminPanel({
         if (firstCollege) {
           setSourceName((prev) => prev || firstCollege);
         }
+        if (data.users.length > 0) {
+          setSelectedUserId((prevId) => {
+            const target =
+              data.users.find((u) => u.id === prevId) ??
+              data.users.find((u) => u.id === currentUser?.id) ??
+              data.users[0];
+            if (target) {
+              setAssignedColleges(target.adminColleges || []);
+              setAssignedCommunities(target.adminCommunities || []);
+              return target.id;
+            }
+            return prevId;
+          });
+        }
       })
       .catch(() => setOverview(null))
       .finally(() => setLoading(false));
@@ -60,11 +93,74 @@ function AdminPanel({
 
   useEffect(() => {
     loadOverview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const handleSelectUserForScopes = (userId: string) => {
+    const found = overview?.users.find((u) => u.id === userId);
+    syncScopeSelection(found);
+  };
+
+  const toggleCollegeAssignment = (collegeName: string) => {
+    setAssignedColleges((prev) =>
+      prev.includes(collegeName)
+        ? prev.filter((item) => item !== collegeName)
+        : [...prev, collegeName]
+    );
+  };
+
+  const toggleCommunityAssignment = (communityName: string) => {
+    setAssignedCommunities((prev) =>
+      prev.includes(communityName)
+        ? prev.filter((item) => item !== communityName)
+        : [...prev, communityName]
+    );
+  };
+
+  const handleSaveScopes = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isGuest || !currentUser) {
+      setFeedback({ type: "error", text: "Please login first to assign admins." });
+      return;
+    }
+    if (!selectedUserId) return;
+
+    setSavingScopes(true);
+    setFeedback(null);
+    try {
+      const updated = await updateUserAdminScopes(selectedUserId, {
+        adminColleges: assignedColleges,
+        adminCommunities: assignedCommunities,
+      });
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              users: prev.users.map((u) => (u.id === updated.id ? updated : u)),
+            }
+          : prev
+      );
+      if (currentUser.id === updated.id) {
+        onUserUpdated?.(updated);
+      }
+      window.dispatchEvent(new Event("requests-updated"));
+      setFeedback({
+        type: "success",
+        text: `Updated admin assignments for ${updated.full_name || updated.username}!`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not save admin assignments.",
+      });
+    } finally {
+      setSavingScopes(false);
+    }
+  };
+
   const handleCleanupFake = async () => {
-    if (!isAdmin) {
-      setFeedback({ type: "error", text: "Only admins can remove fake demo content." });
+    if (!isGlobalAdmin) {
+      setFeedback({ type: "error", text: "Only super admins can remove fake demo content." });
       return;
     }
     setCleaning(true);
@@ -91,7 +187,7 @@ function AdminPanel({
   };
 
   const handleReviewRequest = async (requestId: number, action: "approve" | "reject") => {
-    if (!isAdmin) {
+    if (!hasAnyAdminRole) {
       setFeedback({ type: "error", text: "Only College or Community admins can review requests." });
       return;
     }
@@ -100,6 +196,7 @@ function AdminPanel({
     try {
       await reviewUploadRequest(requestId, action);
       loadOverview();
+      window.dispatchEvent(new Event("requests-updated"));
       setFeedback({
         type: "success",
         text:
@@ -134,6 +231,10 @@ function AdminPanel({
             }
           : prev
       );
+      if (currentUser.id === updated.id) {
+        onUserUpdated?.(updated);
+      }
+      window.dispatchEvent(new Event("requests-updated"));
       setFeedback({
         type: "success",
         text: `Updated ${updated.username} role to ${updated.role}.`,
@@ -146,10 +247,16 @@ function AdminPanel({
     }
   };
 
+  const canPublishSelectedTarget =
+    !isGuest && canManageTarget(currentUser, sourceType, sourceName);
+
   const handleBroadcast = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isAdmin) {
-      setFeedback({ type: "error", text: "Only admins can broadcast official notices directly." });
+    if (!canPublishSelectedTarget) {
+      setFeedback({
+        type: "error",
+        text: `You must be an admin of ${sourceName} (or Super Admin) to publish directly.`,
+      });
       return;
     }
     try {
@@ -178,10 +285,9 @@ function AdminPanel({
     }
   };
 
-  const targetOptions =
-    sourceType === "college"
-      ? (overview?.universities ?? []).map((u) => u.name)
-      : (overview?.communities ?? []).map((c) => c.name);
+  const collegeOptions = (overview?.universities ?? []).map((u) => u.name);
+  const communityOptions = (overview?.communities ?? []).map((c) => c.name);
+  const targetOptions = sourceType === "college" ? collegeOptions : communityOptions;
 
   const pendingRequests = (overview?.requests ?? []).filter((r) => r.status === "pending");
 
@@ -201,10 +307,10 @@ function AdminPanel({
         <header className="dashboard-header">
           <div>
             <h2>College &amp; Community Admin Panel</h2>
-            <p>Approve student upload requests, manage roles, and publish verified notices</p>
+            <p>Decide admins for each College &amp; Community, approve requests, and publish notices</p>
           </div>
           <div className="wp-header-actions">
-            {isAdmin && (
+            {isGlobalAdmin && (
               <button
                 type="button"
                 className="wp-secondary-btn"
@@ -251,6 +357,135 @@ function AdminPanel({
           </div>
         </section>
 
+        {/* Assign Admins for Colleges & Communities */}
+        <section className="wp-card" style={{ marginBottom: "20px" }}>
+          <div className="wp-meta-row" style={{ marginBottom: "10px", flexWrap: "wrap" }}>
+            <div>
+              <h3 style={{ margin: 0 }}>Assign Admins for Colleges &amp; Communities</h3>
+              <p style={{ margin: "4px 0 0" }}>
+                Choose a user and assign which Colleges and Communities they can manage directly.
+              </p>
+            </div>
+            <span className="wp-badge">{overview?.users.length ?? 0} Users</span>
+          </div>
+
+          {loading ? (
+            <p>Loading users, colleges, and communities...</p>
+          ) : !overview || overview.users.length === 0 ? (
+            <p>No registered users found yet.</p>
+          ) : (
+            <form onSubmit={handleSaveScopes}>
+              <div style={{ marginBottom: "14px" }}>
+                <label className="wp-label" htmlFor="assign-user-select">
+                  Select Member / Admin
+                </label>
+                <select
+                  id="assign-user-select"
+                  className="wp-select"
+                  value={selectedUserId}
+                  onChange={(e) => handleSelectUserForScopes(e.target.value)}
+                >
+                  {overview.users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.full_name || u.username} ({u.email}) — {u.role}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="wp-two-col" style={{ marginBottom: "14px" }}>
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "12px",
+                    background: "var(--sc-surface-alt)",
+                    border: "1px solid var(--sc-border)",
+                  }}
+                >
+                  <strong style={{ color: "var(--sc-text)", display: "block", marginBottom: "10px" }}>
+                    🏫 College Admin Access
+                  </strong>
+                  {collegeOptions.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: "13px" }}>No colleges found.</p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {collegeOptions.map((college) => {
+                        const checked = assignedColleges.includes(college);
+                        return (
+                          <label
+                            key={college}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              fontSize: "13px",
+                              color: "var(--sc-text)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleCollegeAssignment(college)}
+                            />
+                            <span>{college}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "12px",
+                    background: "var(--sc-surface-alt)",
+                    border: "1px solid var(--sc-border)",
+                  }}
+                >
+                  <strong style={{ color: "var(--sc-text)", display: "block", marginBottom: "10px" }}>
+                    👥 Community Admin Access
+                  </strong>
+                  {communityOptions.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: "13px" }}>No communities found.</p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {communityOptions.map((comm) => {
+                        const checked = assignedCommunities.includes(comm);
+                        return (
+                          <label
+                            key={comm}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              fontSize: "13px",
+                              color: "var(--sc-text)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleCommunityAssignment(comm)}
+                            />
+                            <span>{comm}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button type="submit" className="wp-primary-btn" disabled={savingScopes}>
+                {savingScopes ? "Saving Assignments..." : "Save College & Community Admins"}
+              </button>
+            </form>
+          )}
+        </section>
+
         <section className="wp-card" style={{ marginBottom: "20px" }}>
           <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
             <h3 style={{ margin: 0 }}>Pending File &amp; Announcement Requests</h3>
@@ -262,67 +497,81 @@ function AdminPanel({
             </p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
-              {pendingRequests.map((req) => (
-                <div
-                  key={req.id}
-                  style={{
-                    padding: "14px",
-                    borderRadius: "12px",
-                    background: "var(--sc-surface-alt)",
-                    border: "1px solid var(--sc-border)",
-                  }}
-                >
-                  <div className="wp-meta-row" style={{ marginBottom: "6px", flexWrap: "wrap" }}>
-                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                      <span className="wp-badge">
-                        {req.requestType === "file" ? "📁 File Request" : "📢 Announcement Request"}
-                      </span>
-                      <span className="wp-badge">
-                        {req.targetType === "community" ? "👥" : "🏫"} {req.targetName}
+              {pendingRequests.map((req) => {
+                const canReviewThis =
+                  !isGuest && canManageTarget(currentUser, req.targetType, req.targetName);
+                return (
+                  <div
+                    key={req.id}
+                    style={{
+                      padding: "14px",
+                      borderRadius: "12px",
+                      background: "var(--sc-surface-alt)",
+                      border: "1px solid var(--sc-border)",
+                    }}
+                  >
+                    <div className="wp-meta-row" style={{ marginBottom: "6px", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                        <span className="wp-badge">
+                          {req.requestType === "join"
+                            ? "👋 Join Request"
+                            : req.requestType === "file"
+                              ? "📁 File Request"
+                              : "📢 Announcement Request"}
+                        </span>
+                        <span className="wp-badge">
+                          {req.targetType === "community" ? "👥" : "🏫"} {req.targetName}
+                        </span>
+                      </div>
+                      <span>
+                        From {req.requestedBy} ({req.requestedByEmail}) · {req.createdAt}
                       </span>
                     </div>
-                    <span>
-                      From {req.requestedBy} ({req.requestedByEmail}) · {req.createdAt}
-                    </span>
+                    <strong style={{ color: "var(--sc-text)", display: "block", marginBottom: "4px" }}>
+                      {req.title}
+                    </strong>
+                    <p style={{ margin: "0 0 10px", fontSize: "13px" }}>
+                      {req.requestType === "join"
+                        ? `${req.requestedBy} wants to join ${req.targetName} (${req.targetType}).`
+                        : req.requestType === "file"
+                          ? `${req.subject} · ${req.fileType} (${req.size})${req.description ? ` — ${req.description}` : ""}`
+                          : `Tag: ${req.tag}`}
+                    </p>
+                    {canReviewThis && (
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="wp-primary-btn"
+                          disabled={reviewingId === req.id}
+                          onClick={() => handleReviewRequest(req.id, "approve")}
+                        >
+                          {reviewingId === req.id
+                            ? "Processing..."
+                            : req.requestType === "join"
+                              ? "Approve Join"
+                              : "Approve & Publish"}
+                        </button>
+                        <button
+                          type="button"
+                          className="wp-secondary-btn"
+                          disabled={reviewingId === req.id}
+                          onClick={() => handleReviewRequest(req.id, "reject")}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <strong style={{ color: "var(--sc-text)", display: "block", marginBottom: "4px" }}>
-                    {req.title}
-                  </strong>
-                  <p style={{ margin: "0 0 10px", fontSize: "13px" }}>
-                    {req.requestType === "file"
-                      ? `${req.subject} · ${req.fileType} (${req.size})${req.description ? ` — ${req.description}` : ""}`
-                      : `Tag: ${req.tag}`}
-                  </p>
-                  {isAdmin && (
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <button
-                        type="button"
-                        className="wp-primary-btn"
-                        disabled={reviewingId === req.id}
-                        onClick={() => handleReviewRequest(req.id, "approve")}
-                      >
-                        {reviewingId === req.id ? "Processing..." : "Approve & Publish"}
-                      </button>
-                      <button
-                        type="button"
-                        className="wp-secondary-btn"
-                        disabled={reviewingId === req.id}
-                        onClick={() => handleReviewRequest(req.id, "reject")}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
 
         <div className="wp-two-col">
           <section className="wp-card">
-            <h3>Registered Accounts</h3>
-            <p>Manage member and college/community admin roles.</p>
+            <h3>Registered Accounts &amp; Assigned Scopes</h3>
+            <p>Global role plus assigned College &amp; Community admin permissions.</p>
             {loading ? (
               <p>Loading accounts...</p>
             ) : !overview || overview.users.length === 0 ? (
@@ -333,27 +582,54 @@ function AdminPanel({
                   <thead>
                     <tr>
                       <th>Name</th>
-                      <th>Email</th>
                       <th>Role</th>
+                      <th>Assigned Colleges / Communities</th>
                       <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {overview.users.map((user) => (
                       <tr key={user.id}>
-                        <td>{user.full_name || user.username}</td>
-                        <td>{user.email}</td>
+                        <td>
+                          <div>{user.full_name || user.username}</div>
+                          <small style={{ color: "var(--sc-text-muted)" }}>{user.email}</small>
+                        </td>
                         <td>
                           <span className="wp-badge">{user.role}</span>
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="wp-secondary-btn"
-                            onClick={() => handleToggleRole(user)}
-                          >
-                            Switch to {user.role === "admin" ? "member" : "admin"}
-                          </button>
+                          <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+                            {(user.adminColleges ?? []).map((c) => (
+                              <span className="wp-badge" key={`col-${c}`}>🏫 {c}</span>
+                            ))}
+                            {(user.adminCommunities ?? []).map((cm) => (
+                              <span className="wp-badge" key={`com-${cm}`}>👥 {cm}</span>
+                            ))}
+                            {(user.adminColleges?.length ?? 0) === 0 &&
+                              (user.adminCommunities?.length ?? 0) === 0 && (
+                                <small style={{ color: "var(--sc-text-muted)" }}>
+                                  {user.role === "admin" ? "All (Super Admin)" : "None"}
+                                </small>
+                              )}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="wp-secondary-btn"
+                              onClick={() => handleToggleRole(user)}
+                            >
+                              {user.role === "admin" ? "Set member" : "Set super admin"}
+                            </button>
+                            <button
+                              type="button"
+                              className="wp-secondary-btn"
+                              onClick={() => syncScopeSelection(user)}
+                            >
+                              Assign
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -375,10 +651,7 @@ function AdminPanel({
                   onChange={(e) => {
                     const nextType = e.target.value as "college" | "community";
                     setSourceType(nextType);
-                    const nextList =
-                      nextType === "college"
-                        ? (overview?.universities ?? []).map((u) => u.name)
-                        : (overview?.communities ?? []).map((c) => c.name);
+                    const nextList = nextType === "college" ? collegeOptions : communityOptions;
                     setSourceName(nextList[0] || "");
                   }}
                 >
@@ -419,22 +692,38 @@ function AdminPanel({
                   placeholder="Write an official announcement for students..."
                   required
                 />
-                <button type="submit" className="wp-primary-btn" disabled={!isAdmin}>
-                  {isAdmin ? "Publish Official Notice" : "Admin Role Required"}
+                <button type="submit" className="wp-primary-btn" disabled={!canPublishSelectedTarget}>
+                  {canPublishSelectedTarget ? "Publish Official Notice" : "Admin Access Required for Target"}
                 </button>
               </div>
             </form>
 
             <div className="wp-card">
-              <h3>Active Communities</h3>
-              <p>Monitored student groups.</p>
+              <h3>College &amp; Community Admins Overview</h3>
+              <p>Assigned admins per community and college.</p>
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                {(overview?.communities ?? []).map((community) => (
-                  <div className="wp-meta-row" key={community.id}>
-                    <strong style={{ color: "var(--sc-text)" }}>{community.name}</strong>
-                    <span>{community.members.toLocaleString()} members</span>
-                  </div>
-                ))}
+                {collegeOptions.map((college) => {
+                  const admins = (overview?.users ?? [])
+                    .filter((u) => u.role === "admin" || (u.adminColleges ?? []).includes(college))
+                    .map((u) => u.full_name || u.username);
+                  return (
+                    <div className="wp-meta-row" key={`ov-col-${college}`}>
+                      <strong style={{ color: "var(--sc-text)" }}>🏫 {college}</strong>
+                      <span>{admins.length > 0 ? admins.join(", ") : "No admin assigned"}</span>
+                    </div>
+                  );
+                })}
+                {communityOptions.map((comm) => {
+                  const admins = (overview?.users ?? [])
+                    .filter((u) => u.role === "admin" || (u.adminCommunities ?? []).includes(comm))
+                    .map((u) => u.full_name || u.username);
+                  return (
+                    <div className="wp-meta-row" key={`ov-com-${comm}`}>
+                      <strong style={{ color: "var(--sc-text)" }}>👥 {comm}</strong>
+                      <span>{admins.length > 0 ? admins.join(", ") : "No admin assigned"}</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </section>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
 import {
+  canManageTarget,
   createFile,
   deleteFile,
   fetchCampus,
@@ -36,8 +37,6 @@ function FilesNotes({
   currentUser,
   isGuest = false,
 }: FilesNotesProps) {
-  const isAdmin = !isGuest && currentUser?.role === "admin";
-
   const [files, setFiles] = useState<StudyFile[]>([]);
   const [myRequests, setMyRequests] = useState<UploadRequestItem[]>([]);
   const [collegeNames, setCollegeNames] = useState<string[]>(["Acropolis Institute"]);
@@ -49,6 +48,9 @@ function FilesNotes({
 
   const [targetType, setTargetType] = useState<"college" | "community">("college");
   const [targetName, setTargetName] = useState("Acropolis Institute");
+  const canPublishForTarget =
+    !isGuest && canManageTarget(currentUser, targetType, targetName);
+  const isAdmin = canPublishForTarget;
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("Computer Science");
   const [fileType, setFileType] = useState("PDF");
@@ -176,6 +178,7 @@ function FilesNotes({
           url: url.trim(),
         });
         setMyRequests((prev) => [createdReq, ...prev]);
+        window.dispatchEvent(new Event("requests-updated"));
         setNotice({
           type: "info",
           text: `Upload request sent to ${targetName} (${targetType} admin). It will appear in the library once approved.`,

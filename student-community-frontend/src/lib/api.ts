@@ -40,10 +40,38 @@ export type AuthUser = {
   year?: string | null;
   bio?: string | null;
   role: "member" | "admin";
+  adminColleges?: string[];
+  adminCommunities?: string[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
 };
+
+export function canManageTarget(
+  user: AuthUser | null | undefined,
+  targetType: "college" | "community" | undefined,
+  targetName: string | undefined
+): boolean {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  if (!targetName) return false;
+  if (targetType === "college") {
+    return (user.adminColleges || []).includes(targetName);
+  }
+  if (targetType === "community") {
+    return (user.adminCommunities || []).includes(targetName);
+  }
+  return false;
+}
+
+export function isAnyAdmin(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  return (
+    user.role === "admin" ||
+    (user.adminColleges?.length ?? 0) > 0 ||
+    (user.adminCommunities?.length ?? 0) > 0
+  );
+}
 
 export type AuthResponse = {
   access_token: string;
@@ -189,6 +217,8 @@ export type UniversityDepartment = {
 };
 
 export type UniversityDetail = University & {
+  isJoined?: boolean;
+  memberCount?: number;
   totalBranches: number;
   years: string[];
   yearCounts: Record<string, number>;
@@ -477,6 +507,22 @@ export async function fetchUniversitiesWithStudents(): Promise<UniversityDetail[
   return apiFetch<UniversityDetail[]>("/universities");
 }
 
+export async function toggleJoinUniversity(universityId: number): Promise<{
+  id: number;
+  name: string;
+  isJoined: boolean;
+  memberCount: number;
+}> {
+  return apiFetch<{
+    id: number;
+    name: string;
+    isJoined: boolean;
+    memberCount: number;
+  }>(`/universities/${universityId}/join`, {
+    method: "POST",
+  });
+}
+
 export async function fetchChatUsers(search = ""): Promise<ChatMember[]> {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
@@ -556,7 +602,7 @@ export type CampusEvent = {
 
 export type UploadRequestItem = {
   id: number;
-  requestType: "file" | "announcement";
+  requestType: "file" | "announcement" | "join";
   targetType: "college" | "community";
   targetName: string;
   status: "pending" | "approved" | "rejected";
@@ -685,7 +731,7 @@ export async function deleteEvent(eventId: number): Promise<{ status: string }> 
 }
 
 export async function fetchUploadRequests(
-  requestType: "all" | "file" | "announcement" = "all"
+  requestType: "all" | "file" | "announcement" | "join" = "all"
 ): Promise<UploadRequestItem[]> {
   const params = new URLSearchParams();
   if (requestType !== "all") params.set("request_type", requestType);
@@ -694,7 +740,7 @@ export async function fetchUploadRequests(
 }
 
 export async function submitUploadRequest(payload: {
-  requestType: "file" | "announcement";
+  requestType: "file" | "announcement" | "join";
   targetType: "college" | "community";
   targetName: string;
   title: string;
@@ -746,6 +792,44 @@ export async function updateUserRole(
   return apiFetch<AuthUser>(`/admin/users/${userId}/role`, {
     method: "PATCH",
     body: JSON.stringify({ role }),
+  });
+}
+
+export async function updateUserAdminScopes(
+  userId: string,
+  payload: { adminColleges: string[]; adminCommunities: string[] }
+): Promise<AuthUser> {
+  return apiFetch<AuthUser>(`/admin/users/${userId}/scopes`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type AdminMemberSummary = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  initials: string;
+  role: "member" | "admin";
+  isSuperAdmin: boolean;
+  adminColleges: string[];
+  adminCommunities: string[];
+};
+
+export async function fetchAdminMembers(): Promise<AdminMemberSummary[]> {
+  return apiFetch<AdminMemberSummary[]>("/admins/members");
+}
+
+export async function manageTargetAdmin(payload: {
+  targetType: "college" | "community";
+  targetName: string;
+  userEmail: string;
+  action: "add" | "remove";
+}): Promise<AuthUser> {
+  return apiFetch<AuthUser>("/admins/manage", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

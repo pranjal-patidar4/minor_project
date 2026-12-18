@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 UserRole = Literal["member", "admin"]
+SUPER_ADMIN_EMAILS = {"pranjal@example.com", "pranjal@exmaple.com"}
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 
@@ -81,12 +82,18 @@ class UserResponse(BaseModel):
     year: str | None = None
     bio: str | None = None
     role: UserRole = "member"
+    adminColleges: list[str] = Field(default_factory=list)
+    adminCommunities: list[str] = Field(default_factory=list)
     is_active: bool = True
     created_at: datetime
     updated_at: datetime
 
     @classmethod
     def from_mongo(cls, doc: dict) -> "UserResponse":
+        email = str(doc["email"]).strip().lower()
+        resolved_role: UserRole = (
+            "admin" if email in SUPER_ADMIN_EMAILS else doc.get("role", "member")
+        )
         return cls(
             id=str(doc["_id"]),
             username=doc["username"],
@@ -96,7 +103,9 @@ class UserResponse(BaseModel):
             department=doc.get("department"),
             year=doc.get("year"),
             bio=doc.get("bio"),
-            role=doc.get("role", "member"),
+            role=resolved_role,
+            adminColleges=list(doc.get("adminColleges") or []),
+            adminCommunities=list(doc.get("adminCommunities") or []),
             is_active=doc.get("is_active", True),
             created_at=doc["created_at"],
             updated_at=doc["updated_at"],

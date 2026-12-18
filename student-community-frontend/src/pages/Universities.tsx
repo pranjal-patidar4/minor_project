@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import AdminManagerBox from "../components/AdminManagerBox";
 import Sidebar from "../components/Sidebar";
 import {
+  canManageTarget,
+  createAnnouncement,
+  createFile,
   createStudentProfile,
+  fetchAnnouncementsPage,
+  fetchFiles,
   fetchUniversitiesWithStudents,
+  fetchUploadRequests,
+  submitUploadRequest,
+  toggleJoinUniversity,
+  type AnnouncementItem,
+  type AuthUser,
   type Student,
+  type StudyFile,
   type UniversityDetail,
+  type UploadRequestItem,
 } from "../lib/api";
 import "./Dashboard.css";
 import "./WorkspacePages.css";
@@ -19,6 +32,9 @@ type UniversitiesProps = {
   onCommunities: () => void;
   onChat: () => void;
   onProfile: () => void;
+  currentUser?: AuthUser | null;
+  isGuest?: boolean;
+  onUserUpdated?: (user: AuthUser) => void;
 };
 
 function Universities({
@@ -31,8 +47,14 @@ function Universities({
   onCommunities,
   onChat,
   onProfile,
+  currentUser,
+  isGuest = false,
+  onUserUpdated,
 }: UniversitiesProps) {
   const [universities, setUniversities] = useState<UniversityDetail[]>([]);
+  const [collegeAnnouncements, setCollegeAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [collegeFiles, setCollegeFiles] = useState<StudyFile[]>([]);
+  const [joinRequests, setJoinRequests] = useState<UploadRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUniId, setSelectedUniId] = useState<number>(
     initialUniversityId ?? 1
@@ -41,14 +63,24 @@ function Universities({
   const [selectedDepartment, setSelectedDepartment] = useState("All Departments");
   const [searchStudent, setSearchStudent] = useState("");
 
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [activeForm, setActiveForm] = useState<"none" | "student" | "announcement" | "file" | "admins">("none");
   const [studentName, setStudentName] = useState("");
   const [departmentName, setDepartmentName] = useState("Computer Science");
   const [studentYear, setStudentYear] = useState("1st Year");
   const [skillsInput, setSkillsInput] = useState("Python, React");
   const [aboutInput, setAboutInput] = useState("");
+
+  const [annTitle, setAnnTitle] = useState("");
+  const [annTag, setAnnTag] = useState("College Notice");
+  const [fileTitle, setFileTitle] = useState("");
+  const [fileSubject, setFileSubject] = useState("Computer Science");
+  const [fileFormat, setFileFormat] = useState("PDF");
+  const [fileSize, setFileSize] = useState("1.5 MB");
+  const [fileUrl, setFileUrl] = useState("");
+  const [fileDesc, setFileDesc] = useState("");
+
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
 
   const refreshUniversities = () => {
     fetchUniversitiesWithStudents()
@@ -80,13 +112,37 @@ function Universities({
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    fetchAnnouncementsPage()
+      .then((data) => {
+        if (active) setCollegeAnnouncements(data.announcements);
+      })
+      .catch(() => undefined);
+
+    fetchFiles()
+      .then((list) => {
+        if (active) setCollegeFiles(list);
+      })
+      .catch(() => undefined);
+
+    if (!isGuest && currentUser) {
+      fetchUploadRequests("join")
+        .then((reqs) => {
+          if (active) setJoinRequests(reqs);
+        })
+        .catch(() => undefined);
+    }
+
     return () => {
       active = false;
     };
-  }, [initialUniversityId]);
+  }, [initialUniversityId, currentUser, isGuest]);
 
   const selectedUniversity =
     universities.find((uni) => uni.id === selectedUniId) ?? universities[0];
+  const isAdmin =
+    !isGuest &&
+    canManageTarget(currentUser, "college", selectedUniversity?.name);
 
   const filteredDepartments = useMemo(() => {
     if (!selectedUniversity) return [];
@@ -141,7 +197,7 @@ function Universities({
 
       setStudentName("");
       setAboutInput("");
-      setShowAddForm(false);
+      setActiveForm("none");
       setNotice({
         type: "success",
         text: `Student added under ${selectedUniversity.name} → ${departmentName}!`,
@@ -156,6 +212,184 @@ function Universities({
       setSubmitting(false);
     }
   };
+
+  const handleCollegeAnnouncement = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!selectedUniversity) return;
+    if (isGuest || !currentUser) {
+      setNotice({ type: "error", text: "Please login first to post or request a college announcement." });
+      return;
+    }
+
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      if (isAdmin) {
+        const created = await createAnnouncement({
+          title: annTitle.trim(),
+          tag: annTag.trim() || "College Notice",
+          sourceType: "college",
+          sourceName: selectedUniversity.name,
+        });
+        setCollegeAnnouncements((prev) => [created, ...prev]);
+        setNotice({
+          type: "success",
+          text: `Announcement published for ${selectedUniversity.name}!`,
+        });
+      } else {
+        await submitUploadRequest({
+          requestType: "announcement",
+          targetType: "college",
+          targetName: selectedUniversity.name,
+          title: annTitle.trim(),
+          tag: annTag.trim() || "College Notice",
+        });
+        window.dispatchEvent(new Event("requests-updated"));
+        setNotice({
+          type: "info",
+          text: `Announcement request sent to ${selectedUniversity.name} admins! Check Notifications for status.`,
+        });
+      }
+      setAnnTitle("");
+      setActiveForm("none");
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not submit college announcement.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCollegeFile = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!selectedUniversity) return;
+    if (isGuest || !currentUser) {
+      setNotice({ type: "error", text: "Please login first to upload or request a college file." });
+      return;
+    }
+
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      if (isAdmin) {
+        const created = await createFile({
+          title: fileTitle.trim(),
+          subject: fileSubject.trim() || "General",
+          fileType: fileFormat,
+          size: fileSize.trim() || "1.0 MB",
+          description: fileDesc.trim(),
+          url: fileUrl.trim(),
+          sourceType: "college",
+          sourceName: selectedUniversity.name,
+        });
+        setCollegeFiles((prev) => [created, ...prev]);
+        setNotice({
+          type: "success",
+          text: `File published under ${selectedUniversity.name}!`,
+        });
+      } else {
+        await submitUploadRequest({
+          requestType: "file",
+          targetType: "college",
+          targetName: selectedUniversity.name,
+          title: fileTitle.trim(),
+          subject: fileSubject.trim() || "General",
+          fileType: fileFormat,
+          size: fileSize.trim() || "1.0 MB",
+          description: fileDesc.trim(),
+          url: fileUrl.trim(),
+        });
+        window.dispatchEvent(new Event("requests-updated"));
+        setNotice({
+          type: "info",
+          text: `File upload request sent to ${selectedUniversity.name} admins! Check Notifications for status.`,
+        });
+      }
+      setFileTitle("");
+      setFileUrl("");
+      setFileDesc("");
+      setActiveForm("none");
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not submit college file.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const hasPendingJoinHere =
+    !isGuest &&
+    currentUser &&
+    selectedUniversity &&
+    joinRequests.some(
+      (r) =>
+        r.status === "pending" &&
+        r.targetType === "college" &&
+        r.targetName === selectedUniversity.name &&
+        r.requestedByEmail === currentUser.email
+    );
+
+  const handleJoinCollege = async () => {
+    if (!selectedUniversity) return;
+    if (isGuest || !currentUser) {
+      setNotice({ type: "error", text: "Please login first to join a college." });
+      return;
+    }
+
+    setNotice(null);
+    try {
+      if (selectedUniversity.isJoined || isAdmin) {
+        const res = await toggleJoinUniversity(selectedUniversity.id);
+        setUniversities((prev) =>
+          prev.map((u) =>
+            u.id === res.id
+              ? { ...u, isJoined: res.isJoined, memberCount: res.memberCount }
+              : u
+          )
+        );
+        setNotice({
+          type: "success",
+          text: res.isJoined
+            ? `Joined ${selectedUniversity.name}!`
+            : `Left ${selectedUniversity.name}.`,
+        });
+      } else if (hasPendingJoinHere) {
+        setNotice({
+          type: "info",
+          text: `Your join request for ${selectedUniversity.name} is already pending admin approval.`,
+        });
+      } else {
+        const created = await submitUploadRequest({
+          requestType: "join",
+          targetType: "college",
+          targetName: selectedUniversity.name,
+          title: `Join request for ${selectedUniversity.name}`,
+        });
+        setJoinRequests((prev) => [created, ...prev]);
+        window.dispatchEvent(new Event("requests-updated"));
+        setNotice({
+          type: "info",
+          text: `Join request sent to ${selectedUniversity.name} admins! Check Notifications for status.`,
+        });
+      }
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not process college join.",
+      });
+    }
+  };
+
+  const visibleCollegeAnnouncements = selectedUniversity
+    ? collegeAnnouncements.filter((a) => a.sourceName === selectedUniversity.name)
+    : [];
+  const visibleCollegeFiles = selectedUniversity
+    ? collegeFiles.filter((f) => f.sourceName === selectedUniversity.name)
+    : [];
 
   return (
     <div className="dashboard-layout">
@@ -178,7 +412,7 @@ function Universities({
               names by department
             </p>
           </div>
-          <div className="wp-header-actions">
+          <div className="wp-header-actions" style={{ flexWrap: "wrap" }}>
             <button
               type="button"
               className="wp-secondary-btn"
@@ -187,15 +421,75 @@ function Universities({
               ← Back to Campus Explorer
             </button>
             {selectedUniversity && (
-              <button
-                type="button"
-                className="wp-primary-btn"
-                onClick={() => setShowAddForm((prev) => !prev)}
-              >
-                {showAddForm
-                  ? "Close Form"
-                  : `+ Add Student to ${selectedUniversity.short}`}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="wp-secondary-btn"
+                  onClick={() => {
+                    if (isGuest || !currentUser) {
+                      setNotice({ type: "error", text: "Please login first to upload or request an announcement." });
+                      return;
+                    }
+                    setActiveForm((prev) => (prev === "announcement" ? "none" : "announcement"));
+                  }}
+                >
+                  {activeForm === "announcement"
+                    ? "Close"
+                    : isAdmin
+                      ? "📢 Upload Announcement"
+                      : "📢 Request Announcement"}
+                </button>
+                <button
+                  type="button"
+                  className="wp-secondary-btn"
+                  onClick={() => {
+                    if (isGuest || !currentUser) {
+                      setNotice({ type: "error", text: "Please login first to upload or request a file." });
+                      return;
+                    }
+                    setActiveForm((prev) => (prev === "file" ? "none" : "file"));
+                  }}
+                >
+                  {activeForm === "file"
+                    ? "Close"
+                    : isAdmin
+                      ? "📁 Upload File"
+                      : "📁 Request File Upload"}
+                </button>
+                <button
+                  type="button"
+                  className="wp-secondary-btn"
+                  onClick={handleJoinCollege}
+                >
+                  {selectedUniversity.isJoined
+                    ? "✓ Joined College"
+                    : hasPendingJoinHere
+                      ? "⏳ Join Requested"
+                      : isAdmin
+                        ? "＋ Join College"
+                        : "＋ Request to Join"}
+                </button>
+                <button
+                  type="button"
+                  className="wp-secondary-btn"
+                  onClick={() =>
+                    setActiveForm((prev) => (prev === "admins" ? "none" : "admins"))
+                  }
+                >
+                  {activeForm === "admins" ? "Close Admins" : "👑 College Admins"}
+                </button>
+                <button
+                  type="button"
+                  className="wp-primary-btn"
+                  onClick={() =>
+                    setActiveForm((prev) => (prev === "student" ? "none" : "student"))
+                  }
+                >
+                  {activeForm === "student"
+                    ? "Close Form"
+                    : `+ Add Student to ${selectedUniversity.short}`}
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -243,7 +537,142 @@ function Universities({
           <div className={`wp-notice ${notice.type}`}>{notice.text}</div>
         )}
 
-        {showAddForm && selectedUniversity && (
+        {activeForm === "admins" && selectedUniversity && (
+          <AdminManagerBox
+            targetType="college"
+            targetName={selectedUniversity.name}
+            currentUser={currentUser}
+            isGuest={isGuest}
+            onUserUpdated={onUserUpdated}
+          />
+        )}
+
+        {activeForm === "announcement" && selectedUniversity && (
+          <form className="wp-form-card" onSubmit={handleCollegeAnnouncement}>
+            <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
+              {isAdmin
+                ? `Publish Announcement for ${selectedUniversity.name}`
+                : `Request Announcement for ${selectedUniversity.name}`}
+            </h3>
+            <div className="wp-form-grid">
+              <div>
+                <label className="wp-label" htmlFor="col-ann-title">Announcement Message</label>
+                <input
+                  id="col-ann-title"
+                  className="wp-input"
+                  value={annTitle}
+                  onChange={(e) => setAnnTitle(e.target.value)}
+                  placeholder={`Official notice for ${selectedUniversity.short}...`}
+                  required
+                />
+              </div>
+              <div>
+                <label className="wp-label" htmlFor="col-ann-tag">Category Tag</label>
+                <input
+                  id="col-ann-tag"
+                  className="wp-input"
+                  value={annTag}
+                  onChange={(e) => setAnnTag(e.target.value)}
+                  placeholder="e.g. Exam, Event, Notice"
+                  required
+                />
+              </div>
+            </div>
+            <button type="submit" className="wp-primary-btn" disabled={submitting}>
+              {submitting
+                ? "Submitting..."
+                : isAdmin
+                  ? "Publish Announcement"
+                  : "Send Announcement Request to College Admin"}
+            </button>
+          </form>
+        )}
+
+        {activeForm === "file" && selectedUniversity && (
+          <form className="wp-form-card" onSubmit={handleCollegeFile}>
+            <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
+              {isAdmin
+                ? `Upload File for ${selectedUniversity.name}`
+                : `Request File Upload for ${selectedUniversity.name}`}
+            </h3>
+            <div className="wp-form-grid">
+              <div>
+                <label className="wp-label" htmlFor="col-file-title">File Title</label>
+                <input
+                  id="col-file-title"
+                  className="wp-input"
+                  value={fileTitle}
+                  onChange={(e) => setFileTitle(e.target.value)}
+                  placeholder="e.g. Semester Timetable or Syllabus PDF"
+                  required
+                />
+              </div>
+              <div>
+                <label className="wp-label" htmlFor="col-file-subject">Subject / Department</label>
+                <input
+                  id="col-file-subject"
+                  className="wp-input"
+                  value={fileSubject}
+                  onChange={(e) => setFileSubject(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="wp-label" htmlFor="col-file-format">Format</label>
+                <select
+                  id="col-file-format"
+                  className="wp-select"
+                  value={fileFormat}
+                  onChange={(e) => setFileFormat(e.target.value)}
+                >
+                  <option value="PDF">PDF</option>
+                  <option value="DOCX">DOCX</option>
+                  <option value="PPT">PPT</option>
+                  <option value="LINK">LINK</option>
+                </select>
+              </div>
+              <div>
+                <label className="wp-label" htmlFor="col-file-size">Size</label>
+                <input
+                  id="col-file-size"
+                  className="wp-input"
+                  value={fileSize}
+                  onChange={(e) => setFileSize(e.target.value)}
+                />
+              </div>
+            </div>
+            <div style={{ marginBottom: "12px" }}>
+              <label className="wp-label" htmlFor="col-file-url">Resource Link (optional)</label>
+              <input
+                id="col-file-url"
+                className="wp-input"
+                value={fileUrl}
+                onChange={(e) => setFileUrl(e.target.value)}
+                placeholder="https://..."
+              />
+            </div>
+            <div style={{ marginBottom: "14px" }}>
+              <label className="wp-label" htmlFor="col-file-desc">Description</label>
+              <textarea
+                id="col-file-desc"
+                className="wp-textarea"
+                rows={2}
+                value={fileDesc}
+                onChange={(e) => setFileDesc(e.target.value)}
+                placeholder="Brief details about this college file..."
+              />
+            </div>
+            <button type="submit" className="wp-primary-btn" disabled={submitting}>
+              {submitting
+                ? "Submitting..."
+                : isAdmin
+                  ? "Publish File"
+                  : "Send File Request to College Admin"}
+            </button>
+          </form>
+        )}
+
+        {activeForm === "student" && selectedUniversity && (
           <form className="wp-form-card" onSubmit={handleAddStudent}>
             <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
               Add Student to {selectedUniversity.name}
@@ -368,6 +797,80 @@ function Universities({
                   </span>
                 </div>
               </section>
+
+              {/* College Announcements & Files */}
+              <div className="wp-two-col" style={{ marginBottom: "22px" }}>
+                <section className="wp-card">
+                  <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
+                    <h3 style={{ margin: 0 }}>🏫 College Announcements</h3>
+                    <span className="wp-badge">{visibleCollegeAnnouncements.length}</span>
+                  </div>
+                  {visibleCollegeAnnouncements.length === 0 ? (
+                    <p style={{ margin: 0 }}>
+                      No announcements for {selectedUniversity.name} yet.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {visibleCollegeAnnouncements.map((item) => (
+                        <div
+                          key={item.id}
+                          style={{
+                            padding: "12px",
+                            borderRadius: "10px",
+                            background: "var(--sc-surface-alt)",
+                            border: "1px solid var(--sc-border)",
+                          }}
+                        >
+                          <div className="wp-meta-row" style={{ marginBottom: "4px" }}>
+                            <span className="wp-badge">{item.tag}</span>
+                            <span>{item.time}</span>
+                          </div>
+                          <strong style={{ color: "var(--sc-text)", fontSize: "14px" }}>
+                            {item.title}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="wp-card">
+                  <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
+                    <h3 style={{ margin: 0 }}>📁 College Files &amp; Notes</h3>
+                    <span className="wp-badge">{visibleCollegeFiles.length}</span>
+                  </div>
+                  {visibleCollegeFiles.length === 0 ? (
+                    <p style={{ margin: 0 }}>
+                      No files uploaded for {selectedUniversity.name} yet.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {visibleCollegeFiles.map((file) => (
+                        <div
+                          key={file.id}
+                          style={{
+                            padding: "12px",
+                            borderRadius: "10px",
+                            background: "var(--sc-surface-alt)",
+                            border: "1px solid var(--sc-border)",
+                          }}
+                        >
+                          <div className="wp-meta-row" style={{ marginBottom: "4px" }}>
+                            <span className="wp-badge">{file.fileType}</span>
+                            <span>{file.size} · {file.uploadedAt}</span>
+                          </div>
+                          <strong style={{ color: "var(--sc-text)", fontSize: "14px", display: "block" }}>
+                            {file.title}
+                          </strong>
+                          <small style={{ color: "var(--sc-text-soft)" }}>
+                            {file.subject} · By {file.author}
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
 
               {/* Year Summary & Filters */}
               <section className="dashboard-stats" style={{ marginBottom: "22px" }}>

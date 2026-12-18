@@ -88,6 +88,22 @@
   color: white;
 }
 
+.sidebar-notif-badge {
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1f1138 !important;
+  font-size: 11px !important;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto !important;
+}
+
 /* Logout */
 
 .sidebar-logout {

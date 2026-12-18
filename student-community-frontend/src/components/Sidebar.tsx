@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { fetchUploadRequests, getStoredToken } from "../lib/api";
 import "./Sidebar.css";
 
 export type SidebarPage =
@@ -9,6 +10,7 @@ export type SidebarPage =
   | "files"
   | "profile"
   | "announcements"
+  | "notifications"
   | "ai-assistant"
   | "admin"
   | "settings";
@@ -33,6 +35,33 @@ function Sidebar({
   activePage = "dashboard",
 }: SidebarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    const refreshCount = () => {
+      if (!getStoredToken()) {
+        if (active) setPendingCount(0);
+        return;
+      }
+      fetchUploadRequests("all")
+        .then((list) => {
+          if (!active) return;
+          setPendingCount(list.filter((r) => r.status === "pending").length);
+        })
+        .catch(() => {
+          // Keep current count if offline
+        });
+    };
+
+    refreshCount();
+    window.addEventListener("requests-updated", refreshCount);
+    return () => {
+      active = false;
+      window.removeEventListener("requests-updated", refreshCount);
+    };
+  }, []);
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -140,6 +169,20 @@ function Sidebar({
             }}
           >
             <span>♢</span> Announcements
+          </a>
+
+          <a
+            href="/notifications"
+            className={`sidebar-link ${activePage === "notifications" ? "active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("notifications");
+            }}
+          >
+            <span>🔔</span> Notifications
+            {pendingCount > 0 && (
+              <span className="sidebar-notif-badge">{pendingCount}</span>
+            )}
           </a>
 
           <a

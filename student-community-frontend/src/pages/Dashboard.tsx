@@ -113,7 +113,16 @@ function Dashboard({
           </div>
 
           <div className="dashboard-header-actions">
-            <button type="button" className="notification-btn">
+            <button
+              type="button"
+              className="notification-btn"
+              aria-label="Open notifications"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent("navigate-page", { detail: "notifications" })
+                )
+              }
+            >
               🔔
             </button>
 

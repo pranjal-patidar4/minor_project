@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.database import get_database
 from app.core.security import get_current_user, get_optional_current_user, hash_password
-from app.schemas.auth import UserResponse
+from app.schemas.auth import SUPER_ADMIN_EMAILS, UserResponse
 from app.schemas.platform import (
     AddGroupMembersRequest,
     CreateAnnouncementRequest,
@@ -18,8 +18,10 @@ from app.schemas.platform import (
     CreateReplyRequest,
     CreateStudentRequest,
     CreateUploadRequest,
+    ManageTargetAdminRequest,
     ReviewUploadRequest,
     SendMessageRequest,
+    UpdateAdminScopesRequest,
     UpdateUserRoleRequest,
 )
 
@@ -348,9 +350,13 @@ _STANDARD_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
 
 
 @router.get("/universities", summary="List universities with branches, years, and students by department")
-async def list_universities_with_students(db=Depends(get_database)) -> list[dict[str, Any]]:
+async def list_universities_with_students(
+    current_user: UserResponse | None = Depends(get_optional_current_user),
+    db=Depends(get_database),
+) -> list[dict[str, Any]]:
     universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(500)
+    user_email = current_user.email if current_user else None
 
     enriched: list[dict[str, Any]] = []
     for uni in universities:
@@ -392,6 +398,9 @@ async def list_universities_with_students(db=Depends(get_database)) -> list[dict
             )
 
         item = dict(uni)
+        member_emails = list(item.get("memberEmails") or [])
+        item["memberCount"] = len(member_emails)
+        item["isJoined"] = bool(user_email and user_email in member_emails)
         item["totalBranches"] = len(departments)
         item["years"] = list(year_counts.keys())
         item["yearCounts"] = year_counts
@@ -401,6 +410,37 @@ async def list_universities_with_students(db=Depends(get_database)) -> list[dict
         enriched.append(item)
 
     return enriched
+
+
+@router.post("/universities/{university_id}/join", summary="Join or leave a college")
+async def toggle_join_university(
+    university_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    universities = db["universities"]
+    uni = await universities.find_one({"id": university_id})
+    if uni is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="College not found.")
+
+    member_emails = list(uni.get("memberEmails") or [])
+    if current_user.email in member_emails:
+        member_emails = [e for e in member_emails if e != current_user.email]
+        is_joined = False
+    else:
+        member_emails.append(current_user.email)
+        is_joined = True
+
+    await universities.update_one(
+        {"id": university_id},
+        {"$set": {"memberEmails": member_emails}},
+    )
+    return {
+        "id": university_id,
+        "name": uni.get("name"),
+        "isJoined": is_joined,
+        "memberCount": len(member_emails),
+    }
 
 
 def _serialize_chat(doc: dict[str, Any], current_user: UserResponse | None) -> dict[str, Any]:
@@ -651,8 +691,38 @@ async def list_files(
     return results
 
 
+def _can_manage_target(
+    current_user: UserResponse,
+    target_type: str | None,
+    target_name: str | None,
+) -> bool:
+    if current_user.role == "admin":
+        return True
+    name = (target_name or "").strip()
+    if not name:
+        return False
+    if target_type == "college":
+        return name in (current_user.adminColleges or [])
+    if target_type == "community":
+        return name in (current_user.adminCommunities or [])
+    return False
+
+
 def _require_admin(current_user: UserResponse, detail: str) -> None:
     if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
+
+
+def _require_target_admin(
+    current_user: UserResponse,
+    target_type: str | None,
+    target_name: str | None,
+    detail: str,
+) -> None:
+    if not _can_manage_target(current_user, target_type, target_name):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=detail,
@@ -665,16 +735,18 @@ async def create_file(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
-    _require_admin(
+    source_name = payload.sourceName.strip() or current_user.college or (
+        "College Admin" if payload.sourceType == "college" else "Community Admin"
+    )
+    _require_target_admin(
         current_user,
-        "Only college or community admins can upload files directly. Please submit a file upload request instead.",
+        payload.sourceType,
+        source_name,
+        f"Only admins of {source_name} can upload files directly. Please submit a file upload request instead.",
     )
     files = db["files"]
     existing = await files.find({}, {"_id": 0}).sort("id", 1).to_list(200)
     next_id = max((int(f.get("id", 0)) for f in existing), default=0) + 1
-    source_name = payload.sourceName.strip() or current_user.college or (
-        "College Admin" if payload.sourceType == "college" else "Community Admin"
-    )
     doc = {
         "id": next_id,
         "title": payload.title.strip(),
@@ -699,10 +771,16 @@ async def delete_file(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, str]:
-    _require_admin(current_user, "Only admins can delete files.")
-    result = await db["files"].delete_one({"id": file_id})
-    if getattr(result, "deleted_count", 0) == 0:
+    existing = await db["files"].find_one({"id": file_id}, {"_id": 0})
+    if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+    _require_target_admin(
+        current_user,
+        existing.get("sourceType"),
+        existing.get("sourceName"),
+        "Only admins can delete files.",
+    )
+    await db["files"].delete_one({"id": file_id})
     return {"status": "deleted"}
 
 
@@ -723,16 +801,18 @@ async def create_announcement(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
-    _require_admin(
+    source_name = payload.sourceName.strip() or current_user.college or (
+        "College Admin" if payload.sourceType == "college" else "Community Admin"
+    )
+    _require_target_admin(
         current_user,
-        "Only college or community admins can publish announcements directly. Please submit an announcement request instead.",
+        payload.sourceType,
+        source_name,
+        f"Only admins of {source_name} can publish announcements directly. Please submit an announcement request instead.",
     )
     announcements = db["announcements"]
     existing = await announcements.find({}, {"_id": 0}).sort("id", 1).to_list(200)
     next_id = max((int(a.get("id", 0)) for a in existing), default=0) + 1
-    source_name = payload.sourceName.strip() or current_user.college or (
-        "College Admin" if payload.sourceType == "college" else "Community Admin"
-    )
     doc = {
         "id": next_id,
         "title": payload.title.strip(),
@@ -753,10 +833,16 @@ async def delete_announcement(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, str]:
-    _require_admin(current_user, "Only admins can delete announcements.")
-    result = await db["announcements"].delete_one({"id": announcement_id})
-    if getattr(result, "deleted_count", 0) == 0:
+    existing = await db["announcements"].find_one({"id": announcement_id}, {"_id": 0})
+    if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Announcement not found.")
+    _require_target_admin(
+        current_user,
+        existing.get("sourceType"),
+        existing.get("sourceName"),
+        "Only admins can delete announcements.",
+    )
+    await db["announcements"].delete_one({"id": announcement_id})
     return {"status": "deleted"}
 
 
@@ -770,16 +856,18 @@ async def create_event(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
-    _require_admin(
+    source_name = payload.sourceName.strip() or current_user.college or (
+        "College Admin" if payload.sourceType == "college" else "Community Admin"
+    )
+    _require_target_admin(
         current_user,
-        "Only college or community admins can schedule events directly.",
+        payload.sourceType,
+        source_name,
+        f"Only admins of {source_name} can schedule events directly.",
     )
     events = db["events"]
     existing = await events.find({}, {"_id": 0}).sort("id", 1).to_list(200)
     next_id = max((int(e.get("id", 0)) for e in existing), default=0) + 1
-    source_name = payload.sourceName.strip() or current_user.college or (
-        "College Admin" if payload.sourceType == "college" else "Community Admin"
-    )
     doc = {
         "id": next_id,
         "title": payload.title.strip(),
@@ -799,10 +887,16 @@ async def delete_event(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, str]:
-    _require_admin(current_user, "Only admins can delete events.")
-    result = await db["events"].delete_one({"id": event_id})
-    if getattr(result, "deleted_count", 0) == 0:
+    existing = await db["events"].find_one({"id": event_id}, {"_id": 0})
+    if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
+    _require_target_admin(
+        current_user,
+        existing.get("sourceType"),
+        existing.get("sourceName"),
+        "Only admins can delete events.",
+    )
+    await db["events"].delete_one({"id": event_id})
     return {"status": "deleted"}
 
 
@@ -813,17 +907,24 @@ async def list_upload_requests(
     db=Depends(get_database),
 ) -> list[dict[str, Any]]:
     query: dict[str, Any] = {}
-    if current_user.role != "admin":
-        query["requestedByEmail"] = current_user.email
-    if request_type in ("file", "announcement"):
+    if request_type in ("file", "announcement", "join"):
         query["requestType"] = request_type
 
-    return (
+    all_docs = (
         await db["upload_requests"]
         .find(query, {"_id": 0})
         .sort("id", -1)
         .to_list(200)
     )
+    if current_user.role == "admin":
+        return all_docs
+
+    return [
+        doc
+        for doc in all_docs
+        if doc.get("requestedByEmail") == current_user.email
+        or _can_manage_target(current_user, doc.get("targetType"), doc.get("targetName"))
+    ]
 
 
 @router.post(
@@ -846,6 +947,33 @@ async def create_upload_request(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Subject is required for file upload requests.",
         )
+
+    if payload.requestType == "join":
+        # Avoid duplicate pending join requests for the same college or community
+        for item in existing:
+            if (
+                item.get("requestType") == "join"
+                and item.get("status") == "pending"
+                and item.get("requestedByEmail") == current_user.email
+                and item.get("targetType") == payload.targetType
+                and item.get("targetName") == target_name
+            ):
+                return item
+
+        if payload.targetType == "community":
+            comm = await db["communities"].find_one({"name": target_name})
+            if comm and _is_community_joined(comm, current_user.email):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"You have already joined {target_name}.",
+                )
+        else:
+            uni = await db["universities"].find_one({"name": target_name})
+            if uni and current_user.email in (uni.get("memberEmails") or []):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"You have already joined {target_name}.",
+                )
 
     doc = {
         "id": next_id,
@@ -882,11 +1010,16 @@ async def review_upload_request(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
-    _require_admin(current_user, "Only college or community admins can review requests.")
     requests_col = db["upload_requests"]
     req_doc = await requests_col.find_one({"id": request_id})
     if req_doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found.")
+    _require_target_admin(
+        current_user,
+        req_doc.get("targetType"),
+        req_doc.get("targetName"),
+        f"Only admins of {req_doc.get('targetName')} can review this request.",
+    )
     if req_doc.get("status") != "pending":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -916,7 +1049,7 @@ async def review_upload_request(
                 "uploadedAt": datetime.now(timezone.utc).strftime("%b %d, %Y"),
             }
             await files_col.insert_one(dict(published_item))
-        else:
+        elif req_doc.get("requestType") == "announcement":
             ann_col = db["announcements"]
             existing_anns = await ann_col.find({}, {"_id": 0}).sort("id", 1).to_list(200)
             next_ann_id = max((int(a.get("id", 0)) for a in existing_anns), default=0) + 1
@@ -930,6 +1063,59 @@ async def review_upload_request(
                 "time": datetime.now(timezone.utc).strftime("%b %d, %Y"),
             }
             await ann_col.insert_one(dict(published_item))
+        elif req_doc.get("requestType") == "join":
+            requester_email = req_doc.get("requestedByEmail")
+            requester_name = req_doc.get("requestedBy") or "Student"
+            target_name = req_doc.get("targetName")
+            if req_doc.get("targetType") == "community":
+                comm_col = db["communities"]
+                comm = await comm_col.find_one({"name": target_name})
+                if comm is not None:
+                    member_emails = list(comm.get("memberEmails") or [])
+                    people = list(comm.get("people") or [])
+                    new_members = int(comm.get("members", 0))
+                    if requester_email and requester_email not in member_emails:
+                        member_emails.append(requester_email)
+                        new_members += 1
+                    if not any(p.get("name") == requester_name for p in people):
+                        people.append(
+                            {
+                                "name": requester_name,
+                                "initials": _initials(requester_name),
+                                "role": "Member",
+                                "color": "person-purple",
+                            }
+                        )
+                    await comm_col.update_one(
+                        {"id": comm["id"]},
+                        {
+                            "$set": {
+                                "memberEmails": member_emails,
+                                "members": new_members,
+                                "status": "Joined",
+                                "people": people,
+                            }
+                        },
+                    )
+                    published_item = await comm_col.find_one({"id": comm["id"]}, {"_id": 0})
+            else:
+                uni_col = db["universities"]
+                uni = await uni_col.find_one({"name": target_name})
+                if uni is not None:
+                    member_emails = list(uni.get("memberEmails") or [])
+                    if requester_email and requester_email not in member_emails:
+                        member_emails.append(requester_email)
+                    await uni_col.update_one(
+                        {"id": uni["id"]},
+                        {"$set": {"memberEmails": member_emails}},
+                    )
+                    published_item = await uni_col.find_one({"id": uni["id"]}, {"_id": 0})
+
+                if requester_email:
+                    await db["users"].update_one(
+                        {"email": requester_email},
+                        {"$set": {"college": target_name}},
+                    )
 
         new_status = "approved"
     else:
@@ -986,20 +1172,147 @@ async def get_admin_overview(db=Depends(get_database)) -> dict[str, Any]:
 async def update_user_role(
     user_id: str,
     payload: UpdateUserRoleRequest,
-    _current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
+    _require_admin(current_user, "Only Super Admin can change global admin roles.")
     if not ObjectId.is_valid(user_id):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user ID.")
 
-    result = await db["users"].update_one(
+    target_doc = await db["users"].find_one({"_id": ObjectId(user_id)})
+    if target_doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    target_email = str(target_doc.get("email", "")).strip().lower()
+    if target_email in SUPER_ADMIN_EMAILS and payload.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Primary owner Super Admin cannot be demoted.",
+        )
+
+    await db["users"].update_one(
         {"_id": ObjectId(user_id)},
         {"$set": {"role": payload.role}},
+    )
+    updated_doc = await db["users"].find_one({"_id": ObjectId(user_id)})
+    return UserResponse.from_mongo(updated_doc).model_dump()
+
+
+@router.patch(
+    "/admin/users/{user_id}/scopes",
+    summary="Assign specific Colleges and Communities a user administers",
+)
+async def update_user_admin_scopes(
+    user_id: str,
+    payload: UpdateAdminScopesRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    _require_admin(current_user, "Only Super Admin can assign bulk admin scopes.")
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user ID.")
+
+    colleges = list(dict.fromkeys(c.strip() for c in payload.adminColleges if c.strip()))
+    communities = list(dict.fromkeys(c.strip() for c in payload.adminCommunities if c.strip()))
+
+    result = await db["users"].update_one(
+        {"_id": ObjectId(user_id)},
+        {
+            "$set": {
+                "adminColleges": colleges,
+                "adminCommunities": communities,
+            }
+        },
     )
     if getattr(result, "matched_count", 0) == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
     updated_doc = await db["users"].find_one({"_id": ObjectId(user_id)})
+    return UserResponse.from_mongo(updated_doc).model_dump()
+
+
+@router.get("/admins/members", summary="List registered users and their College/Community admin status")
+async def list_admin_members(db=Depends(get_database)) -> list[dict[str, Any]]:
+    docs = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
+    results = []
+    for doc in docs:
+        user = UserResponse.from_mongo(doc)
+        display_name = user.full_name or user.username
+        results.append(
+            {
+                "id": user.id,
+                "name": display_name,
+                "username": user.username,
+                "email": str(user.email),
+                "initials": _initials(display_name),
+                "role": user.role,
+                "isSuperAdmin": str(user.email).lower() in SUPER_ADMIN_EMAILS or user.role == "admin",
+                "adminColleges": user.adminColleges,
+                "adminCommunities": user.adminCommunities,
+            }
+        )
+    return results
+
+
+@router.post(
+    "/admins/manage",
+    summary="Add or remove a College or Community admin (WhatsApp-style group admin control)",
+)
+async def manage_target_admin(
+    payload: ManageTargetAdminRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    target_name = payload.targetName.strip()
+    _require_target_admin(
+        current_user,
+        payload.targetType,
+        target_name,
+        f"Only Super Admin or an existing admin of {target_name} can change admins here.",
+    )
+
+    target_email = payload.userEmail.strip().lower()
+    user_doc = await db["users"].find_one({"email": target_email})
+    if user_doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if payload.action == "remove" and (
+        target_email in SUPER_ADMIN_EMAILS or user_doc.get("role") == "admin"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Super Admin cannot be removed from admin access.",
+        )
+
+    field = "adminColleges" if payload.targetType == "college" else "adminCommunities"
+    current_list = list(user_doc.get(field) or [])
+
+    if payload.action == "add":
+        if target_name not in current_list:
+            current_list.append(target_name)
+    else:
+        current_list = [item for item in current_list if item != target_name]
+
+    await db["users"].update_one(
+        {"_id": user_doc["_id"]},
+        {"$set": {field: current_list}},
+    )
+
+    # Keep community moderator display synced with assigned community admins
+    if payload.targetType == "community":
+        all_users = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
+        admin_names = [
+            (u.get("full_name") or u.get("username"))
+            for u in all_users
+            if target_name in (u.get("adminCommunities") or [])
+        ]
+        if admin_names:
+            await db["communities"].update_one(
+                {"name": target_name},
+                {"$set": {"moderator": ", ".join(admin_names)}},
+            )
+
+    updated_doc = await db["users"].find_one({"_id": user_doc["_id"]})
     return UserResponse.from_mongo(updated_doc).model_dump()
 
 

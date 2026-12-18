@@ -9,6 +9,7 @@ import StudentDetail from "./pages/StudentDetail";
 import Universities from "./pages/Universities";
 import FilesNotes from "./pages/FilesNotes";
 import Announcements from "./pages/Announcements";
+import Notifications from "./pages/Notifications";
 import AdminPanel from "./pages/AdminPanel";
 import Settings from "./pages/Settings";
 import Login from "./pages/Login";
@@ -34,6 +35,7 @@ type Page =
   | "chat"
   | "files"
   | "announcements"
+  | "notifications"
   | "admin"
   | "settings"
   | "ai-assistant"
@@ -205,6 +207,9 @@ function App() {
         onCommunities={() => setCurrentPage("communities")}
         onChat={() => setCurrentPage("chat")}
         onProfile={() => setCurrentPage("profile")}
+        currentUser={currentUser}
+        isGuest={isGuest}
+        onUserUpdated={setCurrentUser}
       />
     );
   }
@@ -218,6 +223,7 @@ function App() {
         onChat={() => setCurrentPage("chat")}
         isGuest={isGuest}
         currentUser={currentUser}
+        onUserUpdated={setCurrentUser}
       />
     );
   }
@@ -264,6 +270,21 @@ function App() {
     );
   }
 
+  if (currentPage === "notifications") {
+    return (
+      <Notifications
+        onLogout={handleLogout}
+        onDashboard={() => setCurrentPage("dashboard")}
+        onCampus={() => setCurrentPage("campus")}
+        onCommunities={() => setCurrentPage("communities")}
+        onChat={() => setCurrentPage("chat")}
+        onProfile={() => setCurrentPage("profile")}
+        currentUser={currentUser}
+        isGuest={isGuest}
+      />
+    );
+  }
+
   if (currentPage === "admin") {
     return (
       <AdminPanel
@@ -275,6 +296,7 @@ function App() {
         onProfile={() => setCurrentPage("profile")}
         currentUser={currentUser}
         isGuest={isGuest}
+        onUserUpdated={setCurrentUser}
       />
     );
   }

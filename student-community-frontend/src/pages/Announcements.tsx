@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Sidebar from "../components/Sidebar";
 import {
+  canManageTarget,
   createAnnouncement,
   createEvent,
   deleteAnnouncement,
@@ -39,8 +40,6 @@ function Announcements({
   currentUser,
   isGuest = false,
 }: AnnouncementsProps) {
-  const isAdmin = !isGuest && currentUser?.role === "admin";
-
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [myRequests, setMyRequests] = useState<UploadRequestItem[]>([]);
@@ -50,6 +49,7 @@ function Announcements({
 
   const [targetType, setTargetType] = useState<"college" | "community">("college");
   const [targetName, setTargetName] = useState("Acropolis Institute");
+  const isAdmin = !isGuest && canManageTarget(currentUser, targetType, targetName);
   const [title, setTitle] = useState("");
   const [tag, setTag] = useState("Campus Update");
   const [eventTitle, setEventTitle] = useState("");
@@ -146,6 +146,7 @@ function Announcements({
           tag: tag.trim() || "Campus Update",
         });
         setMyRequests((prev) => [createdReq, ...prev]);
+        window.dispatchEvent(new Event("requests-updated"));
         setNotice({
           type: "info",
           text: `Announcement request sent to ${targetName} (${targetType} admin). It will appear once approved.`,
