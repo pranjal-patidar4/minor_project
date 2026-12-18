@@ -63,6 +63,117 @@ def _serialize_community(doc: dict[str, Any], user_email: str | None) -> dict[st
     return item
 
 
+async def _create_notification(
+    db,
+    *,
+    recipient_email: str,
+    category: str,
+    title: str,
+    message: str,
+    actor: str | None = None,
+    target_type: str | None = None,
+    target_name: str | None = None,
+    link_page: str | None = None,
+) -> dict[str, Any] | None:
+    email = recipient_email.strip().lower()
+    if not email:
+        return None
+    col = db["notifications"]
+    existing = await col.find({}, {"_id": 0, "id": 1}).sort("id", -1).to_list(1)
+    next_id = (int(existing[0].get("id", 0)) if existing else 0) + 1
+    doc = {
+        "id": next_id,
+        "recipientEmail": email,
+        "category": category,
+        "title": title,
+        "message": message,
+        "actor": actor,
+        "targetType": target_type,
+        "targetName": target_name,
+        "linkPage": link_page or "notifications",
+        "read": False,
+        "createdAt": datetime.now(timezone.utc).strftime("%b %d, %Y %I:%M %p"),
+    }
+    await col.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+async def _notify_target_admins(
+    db,
+    *,
+    target_type: str,
+    target_name: str,
+    actor_email: str | None,
+    category: str,
+    title: str,
+    message: str,
+    actor: str | None = None,
+    link_page: str | None = None,
+) -> None:
+    users = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
+    actor_norm = (actor_email or "").strip().lower()
+    seen: set[str] = set()
+    for u in users:
+        email = str(u.get("email") or "").strip().lower()
+        if not email or email == actor_norm or email in seen:
+            continue
+        is_global = u.get("role") == "admin" or email in SUPER_ADMIN_EMAILS
+        is_scoped = (
+            (target_type == "college" and target_name in (u.get("adminColleges") or []))
+            or (target_type == "community" and target_name in (u.get("adminCommunities") or []))
+        )
+        if is_global or is_scoped:
+            seen.add(email)
+            await _create_notification(
+                db,
+                recipient_email=email,
+                category=category,
+                title=title,
+                message=message,
+                actor=actor,
+                target_type=target_type,
+                target_name=target_name,
+                link_page=link_page,
+            )
+
+
+async def _notify_target_members(
+    db,
+    *,
+    target_type: str,
+    target_name: str,
+    actor_email: str | None,
+    category: str,
+    title: str,
+    message: str,
+    actor: str | None = None,
+    link_page: str | None = None,
+) -> None:
+    col_name = "universities" if target_type == "college" else "communities"
+    target_doc = await db[col_name].find_one({"name": target_name})
+    if not target_doc:
+        return
+    actor_norm = (actor_email or "").strip().lower()
+    seen: set[str] = set()
+    for raw_email in target_doc.get("memberEmails") or []:
+        email = str(raw_email or "").strip().lower()
+        if not email or email == actor_norm or email in seen:
+            continue
+        seen.add(email)
+        await _create_notification(
+            db,
+            recipient_email=email,
+            category=category,
+            title=title,
+            message=message,
+            actor=actor,
+            target_type=target_type,
+            target_name=target_name,
+            link_page=link_page,
+        )
+
+
 @router.get("/dashboard", summary="Get dashboard overview data")
 async def get_dashboard(
     current_user: UserResponse | None = Depends(get_optional_current_user),
@@ -591,6 +702,28 @@ async def create_conversation(
         "messages": [],
     }
     await conversations.insert_one(doc)
+    if current_user and participants:
+        actor_name = current_user.full_name or current_user.username
+        for p_email in participants:
+            if p_email == current_user.email:
+                continue
+            await _create_notification(
+                db,
+                recipient_email=p_email,
+                category="chat",
+                title=(
+                    f"Added to group \"{chat_name}\""
+                    if payload.type == "groups"
+                    else f"New chat started with {actor_name}"
+                ),
+                message=(
+                    f"{actor_name} added you to the group conversation \"{chat_name}\"."
+                    if payload.type == "groups"
+                    else f"{actor_name} started a direct conversation with you."
+                ),
+                actor=actor_name,
+                link_page="chat",
+            )
     return _serialize_chat(doc, current_user)
 
 
@@ -639,6 +772,20 @@ async def add_group_members(
         },
     )
     updated = await conversations.find_one({"id": conversation_id}, {"_id": 0})
+    actor_name = (current_user.full_name or current_user.username) if current_user else "Member"
+    actor_email = current_user.email if current_user else ""
+    group_title = str((updated or {}).get("name") or "Group chat")
+    for added_email in new_emails:
+        if added_email != actor_email and added_email not in existing_participants:
+            await _create_notification(
+                db,
+                recipient_email=added_email,
+                category="chat",
+                title=f"Added to group \"{group_title}\"",
+                message=f"{actor_name} added you to \"{group_title}\".",
+                actor=actor_name,
+                link_page="chat",
+            )
     return _serialize_chat(updated, current_user)
 
 
@@ -910,6 +1057,17 @@ async def create_file(
     }
     await files.insert_one(doc)
     doc.pop("_id", None)
+    await _notify_target_members(
+        db,
+        target_type=payload.sourceType,
+        target_name=source_name,
+        actor_email=current_user.email,
+        category="file",
+        title=f"New study note in {source_name}",
+        message=f"{doc['author']} uploaded \"{doc['title']}\" ({doc['fileType']}).",
+        actor=doc["author"],
+        link_page="files",
+    )
     return doc
 
 
@@ -977,6 +1135,17 @@ async def create_announcement(
     }
     await announcements.insert_one(doc)
     doc.pop("_id", None)
+    await _notify_target_members(
+        db,
+        target_type=payload.sourceType,
+        target_name=source_name,
+        actor_email=current_user.email,
+        category="announcement",
+        title=f"New announcement in {source_name}",
+        message=f"{doc['author']}: \"{doc['title']}\"",
+        actor=doc["author"],
+        link_page="announcements",
+    )
     return doc
 
 
@@ -1031,6 +1200,18 @@ async def create_event(
     }
     await events.insert_one(doc)
     doc.pop("_id", None)
+    actor_name = current_user.full_name or current_user.username
+    await _notify_target_members(
+        db,
+        target_type=payload.sourceType,
+        target_name=source_name,
+        actor_email=current_user.email,
+        category="event",
+        title=f"New event in {source_name}",
+        message=f"\"{doc['title']}\" on {doc['date']} at {doc['location']}.",
+        actor=actor_name,
+        link_page="announcements",
+    )
     return doc
 
 
@@ -1150,6 +1331,24 @@ async def create_upload_request(
     }
     await requests_col.insert_one(doc)
     doc.pop("_id", None)
+    req_label = (
+        "Join Request"
+        if payload.requestType == "join"
+        else "File Upload Request"
+        if payload.requestType == "file"
+        else "Announcement Request"
+    )
+    await _notify_target_admins(
+        db,
+        target_type=payload.targetType,
+        target_name=target_name,
+        actor_email=current_user.email,
+        category="incoming_request",
+        title=f"New {req_label}: {target_name}",
+        message=f"{doc['requestedBy']} submitted \"{doc['title']}\" for {target_name}.",
+        actor=doc["requestedBy"],
+        link_page="notifications",
+    )
     return doc
 
 
@@ -1286,6 +1485,46 @@ async def review_upload_request(
         },
     )
     updated_request = await requests_col.find_one({"id": request_id}, {"_id": 0})
+    requester_email = str(req_doc.get("requestedByEmail") or "").strip().lower()
+    if requester_email and requester_email != current_user.email:
+        req_type = req_doc.get("requestType")
+        target_name = str(req_doc.get("targetName") or "")
+        target_type = str(req_doc.get("targetType") or "community")
+        dest_page = (
+            "communities"
+            if req_type == "join" and target_type == "community"
+            else "campus"
+            if req_type == "join"
+            else "files"
+            if req_type == "file"
+            else "announcements"
+        )
+        await _create_notification(
+            db,
+            recipient_email=requester_email,
+            category="request",
+            title=f"Request {new_status.title()}: {req_doc.get('title')}",
+            message=(
+                f"{reviewer} {new_status} your {req_type} request for {target_name}."
+                + (f" Note: {payload.reviewNote.strip()}" if payload.reviewNote.strip() else "")
+            ),
+            actor=reviewer,
+            target_type=target_type,
+            target_name=target_name,
+            link_page=dest_page,
+        )
+    if new_status == "approved" and req_doc.get("requestType") in ("file", "announcement"):
+        await _notify_target_members(
+            db,
+            target_type=str(req_doc.get("targetType") or "community"),
+            target_name=str(req_doc.get("targetName") or ""),
+            actor_email=requester_email or current_user.email,
+            category=str(req_doc.get("requestType")),
+            title=f"New {req_doc.get('requestType')} in {req_doc.get('targetName')}",
+            message=f"{req_doc.get('requestedBy')} published \"{req_doc.get('title')}\" (approved by {reviewer}).",
+            actor=str(req_doc.get("requestedBy") or reviewer),
+            link_page="files" if req_doc.get("requestType") == "file" else "announcements",
+        )
     return {"request": updated_request, "published": published_item}
 
 
@@ -1348,6 +1587,25 @@ async def update_user_role(
         {"$set": {"role": payload.role}},
     )
     updated_doc = await db["users"].find_one({"_id": ObjectId(user_id)})
+    actor_name = current_user.full_name or current_user.username
+    if target_email != current_user.email:
+        await _create_notification(
+            db,
+            recipient_email=target_email,
+            category="admin",
+            title=(
+                "You were promoted to Global Admin"
+                if payload.role == "admin"
+                else "Your account role was updated"
+            ),
+            message=(
+                f"{actor_name} granted you Global Admin access across all Colleges and Communities."
+                if payload.role == "admin"
+                else f"{actor_name} changed your global account role to Member."
+            ),
+            actor=actor_name,
+            link_page="admin" if payload.role == "admin" else "dashboard",
+        )
     return UserResponse.from_mongo(updated_doc).model_dump()
 
 
@@ -1381,6 +1639,24 @@ async def update_user_admin_scopes(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
     updated_doc = await db["users"].find_one({"_id": ObjectId(user_id)})
+    target_email = str(updated_doc.get("email") or "").strip().lower()
+    actor_name = current_user.full_name or current_user.username
+    if target_email and target_email != current_user.email:
+        parts = []
+        if colleges:
+            parts.append(f"Colleges: {', '.join(colleges)}")
+        if communities:
+            parts.append(f"Communities: {', '.join(communities)}")
+        summary = " · ".join(parts) if parts else "No College or Community admin assignments"
+        await _create_notification(
+            db,
+            recipient_email=target_email,
+            category="admin",
+            title="Admin permissions updated",
+            message=f"{actor_name} updated your admin permissions ({summary}).",
+            actor=actor_name,
+            link_page="admin",
+        )
     return UserResponse.from_mongo(updated_doc).model_dump()
 
 
@@ -1466,7 +1742,98 @@ async def manage_target_admin(
             )
 
     updated_doc = await db["users"].find_one({"_id": user_doc["_id"]})
+    actor_name = current_user.full_name or current_user.username
+    if target_email != current_user.email:
+        dest_page = "communities" if payload.targetType == "community" else "campus"
+        await _create_notification(
+            db,
+            recipient_email=target_email,
+            category="admin",
+            title=(
+                f"You are now Admin of {target_name}"
+                if payload.action == "add"
+                else f"Admin access removed: {target_name}"
+            ),
+            message=(
+                f"{actor_name} made you a {payload.targetType} admin for {target_name}. You can now upload files, post announcements, and approve requests."
+                if payload.action == "add"
+                else f"{actor_name} removed your {payload.targetType} admin access for {target_name}."
+            ),
+            actor=actor_name,
+            target_type=payload.targetType,
+            target_name=target_name,
+            link_page=dest_page,
+        )
     return UserResponse.from_mongo(updated_doc).model_dump()
+
+
+@router.get("/notifications", summary="List current user's personal and activity notifications")
+async def list_notifications(
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> list[dict[str, Any]]:
+    docs = (
+        await db["notifications"]
+        .find({"recipientEmail": current_user.email}, {"_id": 0})
+        .sort("id", -1)
+        .to_list(100)
+    )
+    return docs
+
+
+@router.get("/notifications/summary", summary="Get unread notifications and pending admin requests count")
+async def notifications_summary(
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, int]:
+    notifs = await db["notifications"].find(
+        {"recipientEmail": current_user.email}, {"_id": 0}
+    ).to_list(200)
+    unread_personal = sum(
+        1
+        for n in notifs
+        if not n.get("read") and n.get("category") != "incoming_request"
+    )
+    all_requests = await db["upload_requests"].find({}, {"_id": 0}).to_list(200)
+    pending_action_requests = sum(
+        1
+        for r in all_requests
+        if r.get("status") == "pending"
+        and _can_manage_target(current_user, r.get("targetType"), r.get("targetName"))
+    )
+    return {
+        "unreadNotifications": unread_personal,
+        "pendingActionRequests": pending_action_requests,
+        "totalBadge": unread_personal + pending_action_requests,
+    }
+
+
+@router.post("/notifications/{notification_id}/read", summary="Mark a notification as read")
+async def mark_notification_read(
+    notification_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, str]:
+    existing = await db["notifications"].find_one({"id": notification_id})
+    if existing is None or existing.get("recipientEmail") != current_user.email:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found.")
+    await db["notifications"].update_one(
+        {"id": notification_id},
+        {"$set": {"read": True}},
+    )
+    return {"status": "read"}
+
+
+@router.post("/notifications/read-all", summary="Mark all user notifications as read")
+async def mark_all_notifications_read(
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, str]:
+    await db["notifications"].update_many(
+        {"recipientEmail": current_user.email},
+        {"$set": {"read": True}},
+    )
+    return {"status": "ok"}
 
 
 _DEMO_SEED_DATA: dict[str, list[dict[str, Any]]] = {
@@ -1568,7 +1935,7 @@ _DEMO_SEED_DATA: dict[str, list[dict[str, Any]]] = {
             "members": 1248,
             "color": "cc-purple",
             "initials": "CD",
-            "status": "Joined",
+            "status": "Public",
             "moderator": "Alex Morgan",
             "memberEmails": [],
             "discussions": [
@@ -1598,7 +1965,7 @@ _DEMO_SEED_DATA: dict[str, list[dict[str, Any]]] = {
             "members": 864,
             "color": "cc-blue",
             "initials": "DS",
-            "status": "Joined",
+            "status": "Public",
             "moderator": "Priya Sharma",
             "memberEmails": [],
             "discussions": [],

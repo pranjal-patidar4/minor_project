@@ -939,3 +939,129 @@ def test_direct_file_blob_upload_download_and_chat_attachment(client) -> None:
     last_msg = sent_msg.json()["messages"][-1]
     assert last_msg["attachment"]["fileName"] == "diagram.png"
     assert client.get(img_blob["url"]).content == img_bytes
+
+
+def test_all_notifications_flow_for_admin_assignment_requests_and_announcements(
+    client, fake_db
+) -> None:
+    fake_db["communities"].docs.append(
+        {
+            "id": 1,
+            "name": "Coding & Development",
+            "category": "Technology",
+            "short": "CD",
+            "description": "Code",
+            "members": 10,
+            "color": "cc-purple",
+            "initials": "CD",
+            "status": "Public",
+            "moderator": "Pranjal",
+            "memberEmails": [],
+            "discussions": [],
+            "resources": [],
+            "people": [],
+        }
+    )
+
+    owner_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "pranjal_notif",
+            "email": "pranjal@exmaple.com",
+            "password": "StrongPass123!",
+            "full_name": "Pranjal",
+        },
+    )
+    nikhil_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "nikhil_notif",
+            "email": "nikhil@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Nikhil",
+        },
+    )
+    student_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "riya_notif",
+            "email": "riya@campus.edu",
+            "password": "StrongPass123!",
+            "full_name": "Riya",
+        },
+    )
+    owner_headers = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+    nikhil_headers = {"Authorization": f"Bearer {nikhil_reg.json()['access_token']}"}
+    student_headers = {"Authorization": f"Bearer {student_reg.json()['access_token']}"}
+
+    # 1. Owner makes Nikhil admin of Coding & Development -> Nikhil gets unread admin notification
+    make_admin = client.post(
+        "/admins/manage",
+        headers=owner_headers,
+        json={
+            "targetType": "community",
+            "targetName": "Coding & Development",
+            "userEmail": "nikhil@campus.edu",
+            "action": "add",
+        },
+    )
+    assert make_admin.status_code == 200
+
+    nikhil_notifs = client.get("/notifications", headers=nikhil_headers).json()
+    assert len(nikhil_notifs) == 1
+    assert nikhil_notifs[0]["category"] == "admin"
+    assert "Coding & Development" in nikhil_notifs[0]["title"]
+    assert nikhil_notifs[0]["read"] is False
+
+    summary = client.get("/notifications/summary", headers=nikhil_headers).json()
+    assert summary["unreadNotifications"] == 1
+    assert summary["totalBadge"] == 1
+
+    # 2. Student submits join request -> Nikhil gets incoming request notification & badge count
+    join_req = client.post(
+        "/requests",
+        headers=student_headers,
+        json={
+            "requestType": "join",
+            "targetType": "community",
+            "targetName": "Coding & Development",
+            "title": "Join request for Coding & Development",
+        },
+    )
+    assert join_req.status_code == 201
+    nikhil_summary_after = client.get("/notifications/summary", headers=nikhil_headers).json()
+    assert nikhil_summary_after["pendingActionRequests"] == 1
+    assert nikhil_summary_after["totalBadge"] == 2
+
+    # 3. Nikhil approves join request -> Riya gets approval notification
+    approve = client.post(
+        f"/requests/{join_req.json()['id']}/review",
+        headers=nikhil_headers,
+        json={"action": "approve"},
+    )
+    assert approve.status_code == 200
+
+    riya_notifs = client.get("/notifications", headers=student_headers).json()
+    assert any(n["category"] == "request" and "Approved" in n["title"] for n in riya_notifs)
+
+    # 4. Nikhil posts announcement in Coding & Development -> joined member Riya gets notified
+    ann = client.post(
+        "/announcements",
+        headers=nikhil_headers,
+        json={
+            "title": "Coding Meetup Tomorrow",
+            "tag": "Event",
+            "sourceType": "community",
+            "sourceName": "Coding & Development",
+        },
+    )
+    assert ann.status_code == 201
+    riya_notifs_after = client.get("/notifications", headers=student_headers).json()
+    assert any(n["category"] == "announcement" for n in riya_notifs_after)
+
+    # 5. Mark single and all notifications read clears unread badge
+    first_id = nikhil_notifs[0]["id"]
+    assert client.post(f"/notifications/{first_id}/read", headers=nikhil_headers).status_code == 200
+    assert client.post("/notifications/read-all", headers=nikhil_headers).status_code == 200
+    cleared = client.get("/notifications/summary", headers=nikhil_headers).json()
+    assert cleared["unreadNotifications"] == 0

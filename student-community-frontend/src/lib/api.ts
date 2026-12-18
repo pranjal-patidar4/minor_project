@@ -926,6 +926,46 @@ export async function manageTargetAdmin(payload: {
   });
 }
 
+export type UserNotification = {
+  id: number;
+  recipientEmail: string;
+  category: "admin" | "request" | "incoming_request" | "file" | "announcement" | "event" | "chat" | string;
+  title: string;
+  message: string;
+  actor?: string | null;
+  targetType?: string | null;
+  targetName?: string | null;
+  linkPage?: string | null;
+  read: boolean;
+  createdAt: string;
+};
+
+export type NotificationSummary = {
+  unreadNotifications: number;
+  pendingActionRequests: number;
+  totalBadge: number;
+};
+
+export async function fetchNotifications(): Promise<UserNotification[]> {
+  return apiFetch<UserNotification[]>("/notifications");
+}
+
+export async function fetchNotificationsSummary(): Promise<NotificationSummary> {
+  return apiFetch<NotificationSummary>("/notifications/summary");
+}
+
+export async function markNotificationRead(notificationId: number): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>(`/notifications/${notificationId}/read`, {
+    method: "POST",
+  });
+}
+
+export async function markAllNotificationsRead(): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>("/notifications/read-all", {
+    method: "POST",
+  });
+}
+
 export type SeedDemoResponse = {
   status: string;
   inserted: Record<string, number>;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchUploadRequests, getStoredToken } from "../lib/api";
+import { fetchNotificationsSummary, getStoredToken } from "../lib/api";
 import "./Sidebar.css";
 
 export type SidebarPage =
@@ -45,10 +45,10 @@ function Sidebar({
         if (active) setPendingCount(0);
         return;
       }
-      fetchUploadRequests("all")
-        .then((list) => {
+      fetchNotificationsSummary()
+        .then((summary) => {
           if (!active) return;
-          setPendingCount(list.filter((r) => r.status === "pending").length);
+          setPendingCount(summary.totalBadge);
         })
         .catch(() => {
           // Keep current count if offline
@@ -56,10 +56,14 @@ function Sidebar({
     };
 
     refreshCount();
+    const timer = window.setInterval(refreshCount, 5000);
     window.addEventListener("requests-updated", refreshCount);
+    window.addEventListener("notifications-updated", refreshCount);
     return () => {
       active = false;
+      window.clearInterval(timer);
       window.removeEventListener("requests-updated", refreshCount);
+      window.removeEventListener("notifications-updated", refreshCount);
     };
   }, []);
 

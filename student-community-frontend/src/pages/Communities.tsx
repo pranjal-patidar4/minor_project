@@ -46,7 +46,7 @@ const fallbackCommunities: Community[] = [
     members: 1248,
     color: "cc-purple",
     initials: "CD",
-    status: "Joined",
+    status: "Public",
     moderator: "Alex Morgan",
     discussions: [
       {

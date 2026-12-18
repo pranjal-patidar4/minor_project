@@ -107,6 +107,19 @@ class InMemoryCollection:
                 return SimpleNamespace(matched_count=1, modified_count=1)
         return SimpleNamespace(matched_count=0, modified_count=0)
 
+    async def update_many(self, query: dict, update: dict[str, Any]) -> SimpleNamespace:
+        matched = 0
+        for doc in self.docs:
+            if self._matches(doc, query):
+                matched += 1
+                if "$set" in update:
+                    for key, value in update["$set"].items():
+                        doc[key] = deepcopy(value)
+                if "$inc" in update:
+                    for key, delta in update["$inc"].items():
+                        doc[key] = doc.get(key, 0) + delta
+        return SimpleNamespace(matched_count=matched, modified_count=matched)
+
     async def delete_one(self, query: dict) -> SimpleNamespace:
         for idx, doc in enumerate(self.docs):
             if self._matches(doc, query):
