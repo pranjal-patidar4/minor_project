@@ -223,13 +223,22 @@ export type ChatMember = {
   institutionType?: string;
 };
 
+export type ConversationParticipant = {
+  email: string;
+  name: string;
+  initials: string;
+};
+
 export type Conversation = {
   id: number;
   name: string;
   initials: string;
   type: "direct" | "groups";
   status: string;
+  createdBy?: string;
+  createdByEmail?: string | null;
   participants?: string[];
+  participantProfiles?: ConversationParticipant[];
   messages: ChatMessage[];
 };
 
@@ -585,6 +594,16 @@ export async function addGroupMembers(
   return apiFetch<Conversation>(`/chats/${conversationId}/members`, {
     method: "POST",
     body: JSON.stringify({ participantEmails }),
+  });
+}
+
+export async function removeGroupMember(
+  conversationId: number,
+  participantEmail: string
+): Promise<Conversation> {
+  return apiFetch<Conversation>(`/chats/${conversationId}/members/remove`, {
+    method: "POST",
+    body: JSON.stringify({ participantEmail }),
   });
 }
 

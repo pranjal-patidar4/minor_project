@@ -25,6 +25,10 @@ class AddGroupMembersRequest(BaseModel):
     participantEmails: list[str] = Field(..., min_length=1)
 
 
+class RemoveGroupMemberRequest(BaseModel):
+    participantEmail: str = Field(..., min_length=3, max_length=160)
+
+
 class ChatAttachment(BaseModel):
     blobId: str = Field(..., min_length=4, max_length=80)
     fileName: str = Field(..., min_length=1, max_length=200)

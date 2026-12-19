@@ -603,6 +603,34 @@ def test_private_group_creation_and_add_members(client) -> None:
     assert added.json()["status"] == "3 members"
     assert any(c["id"] == grp_id for c in client.get("/chats", headers=h3).json())
 
+    # Regular member cannot remove another member
+    blocked_rm = client.post(
+        f"/chats/{grp_id}/members/remove",
+        headers=h2,
+        json={"participantEmail": "g3@campus.edu"},
+    )
+    assert blocked_rm.status_code == 403
+
+    # Group creator (admin) can remove a member
+    removed = client.post(
+        f"/chats/{grp_id}/members/remove",
+        headers=h1,
+        json={"participantEmail": "g3@campus.edu"},
+    )
+    assert removed.status_code == 200
+    assert removed.json()["status"] == "2 members"
+    assert not any(c["id"] == grp_id for c in client.get("/chats", headers=h3).json())
+
+    # A member can leave the group themselves
+    left = client.post(
+        f"/chats/{grp_id}/members/remove",
+        headers=h2,
+        json={"participantEmail": "g2@campus.edu"},
+    )
+    assert left.status_code == 200
+    assert left.json()["status"] == "1 member"
+    assert not any(c["id"] == grp_id for c in client.get("/chats", headers=h2).json())
+
 
 def test_dashboard_matches_communities_chats_files_and_announcements(client, fake_db) -> None:
     headers = _auth_headers(client)

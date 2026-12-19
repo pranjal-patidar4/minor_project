@@ -27,6 +27,7 @@ from app.schemas.platform import (
     CreateUniversityRequest,
     CreateUploadRequest,
     ManageTargetAdminRequest,
+    RemoveGroupMemberRequest,
     ReviewUploadRequest,
     SendMessageRequest,
     UpdateAdminScopesRequest,
@@ -1148,6 +1149,7 @@ async def create_conversation(
         "type": payload.type,
         "status": chat_status,
         "createdBy": current_user.username if current_user else "guest",
+        "createdByEmail": current_user.email if current_user else None,
         "participants": participants,
         "participantProfiles": participant_profiles,
         "messages": [],
@@ -1237,6 +1239,103 @@ async def add_group_members(
                 actor=actor_name,
                 link_page="chat",
             )
+    return _serialize_chat(updated, current_user)
+
+
+@router.post(
+    "/chats/{conversation_id}/members/remove",
+    summary="Remove a member from a group conversation (or leave the group)",
+)
+async def remove_group_member(
+    conversation_id: int,
+    payload: RemoveGroupMemberRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    conversations = db["conversations"]
+    chat = await conversations.find_one({"id": conversation_id})
+    if chat is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    if chat.get("type") != "groups":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Members can only be removed from group chats.",
+        )
+
+    target_email = payload.participantEmail.strip().lower()
+    existing_participants = [
+        str(e).strip().lower() for e in (chat.get("participants") or []) if str(e).strip()
+    ]
+    if target_email not in existing_participants:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Member is not part of this group.",
+        )
+
+    is_self = target_email == current_user.email
+    created_by = str(chat.get("createdBy") or "").strip().lower()
+    created_by_email = str(chat.get("createdByEmail") or "").strip().lower()
+    is_group_admin = (
+        current_user.role == "admin"
+        or (created_by_email and created_by_email == current_user.email)
+        or (created_by and created_by == current_user.username.lower())
+    )
+
+    if not is_self and not is_group_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the group admin can remove other members.",
+        )
+
+    remaining_emails = [e for e in existing_participants if e != target_email]
+    existing_profiles = list(chat.get("participantProfiles") or [])
+    remaining_profiles = [
+        p
+        for p in existing_profiles
+        if str(p.get("email") or "").strip().lower() != target_email
+    ]
+    # Ensure profile list covers any remaining participant emails
+    profile_emails = {
+        str(p.get("email") or "").strip().lower() for p in remaining_profiles
+    }
+    for email in remaining_emails:
+        if email not in profile_emails:
+            user_doc = await db["users"].find_one({"email": email})
+            display = (
+                (user_doc.get("full_name") or user_doc.get("username"))
+                if user_doc
+                else email.split("@")[0]
+            )
+            remaining_profiles.append(
+                {"email": email, "name": display, "initials": _initials(display)}
+            )
+
+    await conversations.update_one(
+        {"id": conversation_id},
+        {
+            "$set": {
+                "participants": remaining_emails,
+                "participantProfiles": remaining_profiles,
+                "status": f"{len(remaining_emails)} member"
+                + ("" if len(remaining_emails) == 1 else "s"),
+            }
+        },
+    )
+    updated = await conversations.find_one({"id": conversation_id}, {"_id": 0})
+
+    if not is_self:
+        actor_name = current_user.full_name or current_user.username
+        group_title = str((updated or {}).get("name") or "Group chat")
+        await _create_notification(
+            db,
+            recipient_email=target_email,
+            category="chat",
+            title=f"Removed from group \"{group_title}\"",
+            message=f"{actor_name} removed you from \"{group_title}\".",
+            actor=actor_name,
+            link_page="chat",
+        )
+
     return _serialize_chat(updated, current_user)
 
 

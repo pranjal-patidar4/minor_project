@@ -9,6 +9,7 @@ import {
   fetchConversations,
   formatByteSize,
   inferFileFormat,
+  removeGroupMember,
   resolveApiUrl,
   sendChatMessage,
   uploadDeviceFile,
@@ -223,12 +224,83 @@ function Chat({
       setConversations((prev) =>
         prev.map((c) => (c.id === updated.id ? updated : c))
       );
-      setShowAddMemberPanel(false);
       setAddMemberSearch("");
     } catch (err) {
       alert(err instanceof Error ? err.message : "Could not add member.");
     }
   };
+
+  const handleRemoveMemberFromGroup = async (
+    email: string,
+    displayName: string
+  ) => {
+    if (!selectedChat) return;
+    const isSelf = Boolean(
+      currentUser?.email && email.toLowerCase() === currentUser.email.toLowerCase()
+    );
+    const ok = window.confirm(
+      isSelf
+        ? `Leave "${selectedChat.name}"?`
+        : `Remove ${displayName} from "${selectedChat.name}"?`
+    );
+    if (!ok) return;
+
+    try {
+      const updated = await removeGroupMember(selectedChat.id, email);
+      if (isSelf) {
+        setConversations((prev) => prev.filter((c) => c.id !== selectedChat.id));
+        setSelectedId(null);
+        setShowAddMemberPanel(false);
+      } else {
+        setConversations((prev) =>
+          prev.map((c) => (c.id === updated.id ? updated : c))
+        );
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not remove member.");
+    }
+  };
+
+  const groupMemberList = useMemo(() => {
+    if (!selectedChat || selectedChat.type !== "groups") return [];
+    const profiles = selectedChat.participantProfiles || [];
+    const byEmail = new Map(
+      profiles.map((p) => [p.email.toLowerCase(), p])
+    );
+    const emails = selectedChat.participants?.length
+      ? selectedChat.participants
+      : profiles.map((p) => p.email);
+
+    return emails.map((rawEmail) => {
+      const email = rawEmail.toLowerCase();
+      const profile = byEmail.get(email);
+      const fallbackName = email.split("@")[0] || "Member";
+      const name = profile?.name || fallbackName;
+      const initials =
+        profile?.initials ||
+        name
+          .split(" ")
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((part) => part[0].toUpperCase())
+          .join("") ||
+        "M";
+      return { email, name, initials };
+    });
+  }, [selectedChat]);
+
+  const isCurrentUserGroupAdmin = Boolean(
+    selectedChat &&
+      selectedChat.type === "groups" &&
+      currentUser &&
+      (currentUser.role === "admin" ||
+        (selectedChat.createdByEmail &&
+          selectedChat.createdByEmail.toLowerCase() ===
+            currentUser.email.toLowerCase()) ||
+        (selectedChat.createdBy &&
+          selectedChat.createdBy.toLowerCase() ===
+            currentUser.username.toLowerCase()))
+  );
 
   const handleSend = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -557,22 +629,63 @@ function Chat({
 
                   <span className="chat-avatar">{selectedChat.initials}</span>
 
-                  <div className="chat-mobile-user">
+                  <div
+                    className="chat-mobile-user"
+                    onClick={() => {
+                      if (selectedChat.type === "groups") {
+                        setShowAddMemberPanel((prev) => !prev);
+                      }
+                    }}
+                    style={{
+                      cursor: selectedChat.type === "groups" ? "pointer" : "default",
+                    }}
+                  >
                     <h3>{selectedChat.name}</h3>
-                    <p>{selectedChat.status}</p>
+                    <p>
+                      {selectedChat.type === "groups"
+                        ? `${groupMemberList.length || 0} members · Tap for info`
+                        : selectedChat.status}
+                    </p>
                   </div>
 
-                  <button type="button" className="chat-mobile-menu">
+                  <button
+                    type="button"
+                    className="chat-mobile-menu"
+                    onClick={() => {
+                      if (selectedChat.type === "groups") {
+                        setShowAddMemberPanel((prev) => !prev);
+                      }
+                    }}
+                  >
                     ⋮
                   </button>
                 </div>
 
                 <div className="chat-active-header">
-                  <div className="chat-active-user">
+                  <div
+                    className="chat-active-user"
+                    onClick={() => {
+                      if (selectedChat.type === "groups") {
+                        setShowAddMemberPanel((prev) => !prev);
+                      }
+                    }}
+                    style={{
+                      cursor: selectedChat.type === "groups" ? "pointer" : "default",
+                    }}
+                    title={
+                      selectedChat.type === "groups"
+                        ? "Click to view, add, or remove group members"
+                        : undefined
+                    }
+                  >
                     <span className="chat-avatar">{selectedChat.initials}</span>
                     <div>
                       <h3>{selectedChat.name}</h3>
-                      <p>{selectedChat.status}</p>
+                      <p>
+                        {selectedChat.type === "groups"
+                          ? `${groupMemberList.length} member${groupMemberList.length === 1 ? "" : "s"} · Click to view members`
+                          : selectedChat.status}
+                      </p>
                     </div>
                   </div>
                   {selectedChat.type === "groups" ? (
@@ -581,7 +694,7 @@ function Chat({
                       className="chat-new-button"
                       onClick={() => setShowAddMemberPanel((prev) => !prev)}
                     >
-                      {showAddMemberPanel ? "Close" : "+ Add Member"}
+                      {showAddMemberPanel ? "Close" : "👥 Members"}
                     </button>
                   ) : (
                     <span className="chat-header-menu">•••</span>
@@ -591,53 +704,251 @@ function Chat({
                 {showAddMemberPanel && selectedChat.type === "groups" && (
                   <div
                     style={{
-                      padding: "12px 18px",
+                      padding: "14px 18px",
                       background: "var(--sc-surface-alt)",
                       borderBottom: "1px solid var(--sc-border)",
+                      maxHeight: "290px",
+                      overflowY: "auto",
                     }}
                   >
-                    <input
-                      type="text"
-                      placeholder="Search member to add to this group..."
-                      value={addMemberSearch}
-                      onChange={(e) => setAddMemberSearch(e.target.value)}
+                    <div
                       style={{
-                        width: "100%",
-                        boxSizing: "border-box",
-                        padding: "8px 10px",
-                        borderRadius: "8px",
-                        border: "1px solid var(--sc-border-strong)",
-                        background: "var(--sc-surface)",
-                        color: "var(--sc-text)",
-                        fontSize: "12px",
-                        marginBottom: "8px",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: "10px",
                       }}
-                    />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                      {members
-                        .filter(
-                          (m) =>
-                            !(selectedChat.participants || []).includes(m.email)
-                        )
-                        .map((member) => (
-                          <button
-                            type="button"
-                            key={member.id}
-                            onClick={() => handleAddMemberToGroup(member)}
-                            style={{
-                              padding: "6px 10px",
-                              borderRadius: "999px",
-                              border: "1px solid var(--sc-border-strong)",
-                              background: "var(--sc-surface)",
-                              color: "var(--sc-accent-text)",
-                              fontSize: "12px",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                          >
-                            + {member.name}
-                          </button>
-                        ))}
+                    >
+                      <strong
+                        style={{
+                          fontSize: "13px",
+                          color: "var(--sc-text)",
+                        }}
+                      >
+                        Group Members ({groupMemberList.length})
+                      </strong>
+                      <small style={{ color: "var(--sc-text-muted)", fontSize: "11px" }}>
+                        {isCurrentUserGroupAdmin
+                          ? "You are Admin · can add/remove members"
+                          : "Group Info"}
+                      </small>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      {groupMemberList.length > 0 ? (
+                        groupMemberList.map((member) => {
+                          const isMe = Boolean(
+                            currentUser?.email &&
+                              member.email.toLowerCase() ===
+                                currentUser.email.toLowerCase()
+                          );
+                          const isCreator = Boolean(
+                            (selectedChat.createdByEmail &&
+                              selectedChat.createdByEmail.toLowerCase() ===
+                                member.email.toLowerCase()) ||
+                              (!selectedChat.createdByEmail &&
+                                selectedChat.createdBy &&
+                                member.name.toLowerCase() ===
+                                  selectedChat.createdBy.toLowerCase())
+                          );
+                          const canRemove =
+                            Boolean(currentUser) &&
+                            (isMe || isCurrentUserGroupAdmin);
+
+                          return (
+                            <div
+                              key={member.email}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "10px",
+                                padding: "8px 10px",
+                                borderRadius: "10px",
+                                background: "var(--sc-surface)",
+                                border: "1px solid var(--sc-border)",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "10px",
+                                  minWidth: 0,
+                                }}
+                              >
+                                <span
+                                  className="chat-avatar"
+                                  style={{
+                                    width: "32px",
+                                    height: "32px",
+                                    fontSize: "12px",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {member.initials}
+                                </span>
+                                <div style={{ minWidth: 0 }}>
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: "6px",
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <strong
+                                      style={{
+                                        fontSize: "13px",
+                                        color: "var(--sc-text)",
+                                      }}
+                                    >
+                                      {member.name}
+                                    </strong>
+                                    {isMe && (
+                                      <span
+                                        style={{
+                                          fontSize: "10px",
+                                          fontWeight: 700,
+                                          padding: "2px 6px",
+                                          borderRadius: "999px",
+                                          background: "var(--sc-accent-soft)",
+                                          color: "var(--sc-accent-text)",
+                                        }}
+                                      >
+                                        You
+                                      </span>
+                                    )}
+                                    {isCreator && (
+                                      <span
+                                        style={{
+                                          fontSize: "10px",
+                                          fontWeight: 700,
+                                          padding: "2px 6px",
+                                          borderRadius: "999px",
+                                          background: "rgba(34, 197, 94, 0.14)",
+                                          color: "#15803d",
+                                        }}
+                                      >
+                                        Admin
+                                      </span>
+                                    )}
+                                  </div>
+                                  <small
+                                    style={{
+                                      display: "block",
+                                      fontSize: "11px",
+                                      color: "var(--sc-text-muted)",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    {member.email}
+                                  </small>
+                                </div>
+                              </div>
+
+                              {canRemove && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRemoveMemberFromGroup(
+                                      member.email,
+                                      member.name
+                                    )
+                                  }
+                                  style={{
+                                    padding: "5px 10px",
+                                    borderRadius: "8px",
+                                    border: "1px solid var(--sc-error-border)",
+                                    background: "var(--sc-error-bg)",
+                                    color: "var(--sc-error-text)",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {isMe ? "Leave" : "Remove"}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <small style={{ color: "var(--sc-text-muted)" }}>
+                          No members listed yet.
+                        </small>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        borderTop: "1px solid var(--sc-border)",
+                        paddingTop: "10px",
+                      }}
+                    >
+                      <strong
+                        style={{
+                          display: "block",
+                          fontSize: "12px",
+                          color: "var(--sc-text-soft)",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        + Add Member
+                      </strong>
+                      <input
+                        type="text"
+                        placeholder="Search registered student to add..."
+                        value={addMemberSearch}
+                        onChange={(e) => setAddMemberSearch(e.target.value)}
+                        style={{
+                          width: "100%",
+                          boxSizing: "border-box",
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--sc-border-strong)",
+                          background: "var(--sc-surface)",
+                          color: "var(--sc-text)",
+                          fontSize: "12px",
+                          marginBottom: "8px",
+                        }}
+                      />
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {members
+                          .filter(
+                            (m) =>
+                              !(selectedChat.participants || []).includes(m.email)
+                          )
+                          .map((member) => (
+                            <button
+                              type="button"
+                              key={member.id}
+                              onClick={() => handleAddMemberToGroup(member)}
+                              style={{
+                                padding: "6px 10px",
+                                borderRadius: "999px",
+                                border: "1px solid var(--sc-border-strong)",
+                                background: "var(--sc-surface)",
+                                color: "var(--sc-accent-text)",
+                                fontSize: "12px",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              + {member.name}
+                            </button>
+                          ))}
+                      </div>
                     </div>
                   </div>
                 )}
