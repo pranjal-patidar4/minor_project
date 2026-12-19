@@ -135,6 +135,8 @@ function Universities({
   const isOtherHubSelected = Boolean(selectedUniversity?.isOtherHub);
   const isOtherSchoolHub =
     isOtherHubSelected && selectedUniversity?.type === "School";
+  const isOtherProfessionalHub =
+    isOtherHubSelected && selectedUniversity?.type === "Professionals";
 
   const displayGroups = useMemo(() => {
     if (!selectedUniversity) return [];
@@ -144,7 +146,11 @@ function Universities({
       const campusMap = new Map<string, Student[]>();
       for (const st of selectedUniversity.students) {
         const campusLabel = (st.college || "").trim() || (
-          isOtherSchoolHub ? "Unnamed School" : "Unnamed College"
+          isOtherProfessionalHub
+            ? "Independent / Freelancer"
+            : isOtherSchoolHub
+              ? "Unnamed School"
+              : "Unnamed College"
         );
         const list = campusMap.get(campusLabel) || [];
         list.push(st);
@@ -212,7 +218,7 @@ function Universities({
           filteredStudents: matchingStudents,
         };
       });
-  }, [selectedUniversity, selectedDepartment, selectedYear, searchStudent, isOtherSchoolHub]);
+  }, [selectedUniversity, selectedDepartment, selectedYear, searchStudent, isOtherSchoolHub, isOtherProfessionalHub]);
 
   const filterGroupOptions = useMemo(() => {
     if (!selectedUniversity) return [];
@@ -578,7 +584,11 @@ function Universities({
                       color: "var(--sc-accent-text)",
                     }}
                   >
-                    {uni.type === "School" ? "🏫" : "🎓"}{" "}
+                    {uni.type === "Professionals"
+                      ? "💼"
+                      : uni.type === "School"
+                        ? "🏫"
+                        : "🎓"}{" "}
                     {uni.campusNames.slice(0, 3).join(", ")}
                     {uni.campusNames.length > 3
                       ? ` +${uni.campusNames.length - 3} more`
@@ -588,10 +598,19 @@ function Universities({
                 <div className="wp-meta-row">
                   <span>
                     {uni.isOtherHub
-                      ? `${uni.campusNames?.length ?? 0} ${uni.type === "School" ? "Schools" : "Colleges"}`
+                      ? `${uni.campusNames?.length ?? 0} ${
+                          uni.type === "Professionals"
+                            ? "Companies"
+                            : uni.type === "School"
+                              ? "Schools"
+                              : "Colleges"
+                        }`
                       : `${uni.totalBranches} Branches`}
                   </span>
-                  <span>{uni.years.length} Years</span>
+                  <span>
+                    {uni.years.length}{" "}
+                    {uni.type === "Professionals" ? "Levels" : "Years"}
+                  </span>
                   <strong style={{ color: "var(--sc-accent-text)" }}>
                     {uni.registeredStudentCount ?? uni.studentCount ?? 0} Registered
                   </strong>
@@ -938,11 +957,13 @@ function Universities({
                     value={searchStudent}
                     onChange={(e) => setSearchStudent(e.target.value)}
                     placeholder={
-                      isOtherSchoolHub
-                        ? "Search student, school name, or skill..."
-                        : isOtherHubSelected
-                          ? "Search student, college name, or skill..."
-                          : "Search student name or skill in this university..."
+                      isOtherProfessionalHub
+                        ? "Search professional, company, role, or skill..."
+                        : isOtherSchoolHub
+                          ? "Search student, school name, or skill..."
+                          : isOtherHubSelected
+                            ? "Search student, college name, or skill..."
+                            : "Search student name or skill in this university..."
                     }
                   />
                 </div>
@@ -954,11 +975,13 @@ function Universities({
                   onChange={(e) => setSelectedDepartment(e.target.value)}
                 >
                   <option value="All Departments">
-                    {isOtherSchoolHub
-                      ? "All Schools"
-                      : isOtherHubSelected
-                        ? "All Colleges"
-                        : "All Departments"}
+                    {isOtherProfessionalHub
+                      ? "All Companies"
+                      : isOtherSchoolHub
+                        ? "All Schools"
+                        : isOtherHubSelected
+                          ? "All Colleges"
+                          : "All Departments"}
                   </option>
                   {filterGroupOptions.map((groupName) => (
                     <option key={groupName} value={groupName}>
@@ -987,14 +1010,18 @@ function Universities({
                 {displayGroups.length === 0 && isOtherHubSelected ? (
                   <article className="wp-card">
                     <h3>
-                      {isOtherSchoolHub
-                        ? "No schools listed yet"
-                        : "No colleges listed yet"}
+                      {isOtherProfessionalHub
+                        ? "No professionals listed yet"
+                        : isOtherSchoolHub
+                          ? "No schools listed yet"
+                          : "No colleges listed yet"}
                     </h3>
                     <p style={{ marginBottom: 0 }}>
-                      {isOtherSchoolHub
-                        ? "When a school student completes their profile with a school not yet officially approved, their school name and profile appear here automatically."
-                        : "When a college student completes their profile with a college not yet officially approved, their college name and profile appear here automatically."}
+                      {isOtherProfessionalHub
+                        ? "When a working professional completes their profile, their company, job role, and experience appear here automatically."
+                        : isOtherSchoolHub
+                          ? "When a school student completes their profile with a school not yet officially approved, their school name and profile appear here automatically."
+                          : "When a college student completes their profile with a college not yet officially approved, their college name and profile appear here automatically."}
                     </p>
                   </article>
                 ) : null}
@@ -1002,14 +1029,17 @@ function Universities({
                   <article className="wp-card" key={dept.name}>
                     <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
                       <span className="wp-badge">
-                        {isOtherSchoolHub
-                          ? "🏫 School"
-                          : isOtherHubSelected
-                            ? "🎓 College / University"
-                            : "Branch / Dept"}
+                        {isOtherProfessionalHub
+                          ? "💼 Company / Org"
+                          : isOtherSchoolHub
+                            ? "🏫 School"
+                            : isOtherHubSelected
+                              ? "🎓 College / University"
+                              : "Branch / Dept"}
                       </span>
                       <span>
-                        {dept.filteredStudents.length} student
+                        {dept.filteredStudents.length}{" "}
+                        {isOtherProfessionalHub ? "member" : "student"}
                         {dept.filteredStudents.length === 1 ? "" : "s"}
                       </span>
                     </div>

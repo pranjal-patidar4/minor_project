@@ -411,6 +411,7 @@ async def get_dashboard(
 
 _OTHER_UNIVERSITIES_ID = 10001
 _OTHER_SCHOOLS_ID = 10002
+_PROFESSIONALS_ID = 10003
 
 _OTHER_HUB_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -439,6 +440,19 @@ _OTHER_HUB_DEFINITIONS: list[dict[str, Any]] = [
         "isOtherHub": True,
         "hubKind": "school",
     },
+    {
+        "id": _PROFESSIONALS_ID,
+        "name": "Professionals & Alumni",
+        "short": "PRO",
+        "location": "Various Cities, India",
+        "type": "Professionals",
+        "color": "iim",
+        "filterCategory": "Professionals",
+        "description": "Working professionals, engineers, freelancers, and alumni connecting with campus communities.",
+        "memberEmails": [],
+        "isOtherHub": True,
+        "hubKind": "professional",
+    },
 ]
 
 
@@ -458,6 +472,10 @@ def _is_school_student(student: dict[str, Any]) -> bool:
     return str(student.get("institutionType") or "").strip().lower() == "school"
 
 
+def _is_professional_profile(student: dict[str, Any]) -> bool:
+    return str(student.get("institutionType") or "").strip().lower() == "professional"
+
+
 def _match_students_for_hub(
     hub: dict[str, Any],
     students: list[dict[str, Any]],
@@ -466,6 +484,13 @@ def _match_students_for_hub(
     hub_kind = hub.get("hubKind")
     matched = []
     for student in students:
+        is_professional = _is_professional_profile(student)
+        if hub_kind == "professional":
+            if is_professional:
+                matched.append(student)
+            continue
+        if is_professional:
+            continue
         college_norm = str(student.get("college", "")).strip().lower()
         if college_norm in official_aliases:
             continue
@@ -487,6 +512,7 @@ def _count_registered_students_for_uni(
         1
         for student in students
         if student.get("userId")
+        and not _is_professional_profile(student)
         and str(student.get("college", "")).strip().lower() in aliases
     )
 
@@ -860,6 +886,7 @@ _UNIVERSITY_DEFAULT_BRANCHES: dict[str, list[str]] = {
 
 _STANDARD_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
 _SCHOOL_YEARS = ["Class 9", "Class 10", "Class 11", "Class 12"]
+_PROFESSIONAL_EXPERIENCE = ["Fresher", "0–2 yrs", "2–5 yrs", "5+ yrs"]
 
 
 @router.get("/universities", summary="List universities with branches, years, and students by department")
@@ -878,6 +905,7 @@ async def list_universities_with_students(
         uni_name = str(uni.get("name", ""))
         uni_short = str(uni.get("short", ""))
         is_other_hub = bool(uni.get("isOtherHub"))
+        is_professional_hub = uni.get("hubKind") == "professional"
         is_school = str(uni.get("type") or "").strip().lower() == "school"
         is_auto_created = bool(uni.get("autoCreated"))
 
@@ -891,7 +919,8 @@ async def list_universities_with_students(
             matched_students = [
                 _serialize_student(student)
                 for student in students
-                if str(student.get("college", "")).strip().lower() in aliases
+                if not _is_professional_profile(student)
+                and str(student.get("college", "")).strip().lower() in aliases
             ]
 
         if uni_name in _UNIVERSITY_DEFAULT_BRANCHES:
@@ -907,7 +936,13 @@ async def list_universities_with_students(
         dept_key_lookup: dict[str, str] = {
             branch.strip().lower(): branch for branch in default_branches
         }
-        base_years = _SCHOOL_YEARS if is_school else _STANDARD_YEARS
+        base_years = (
+            _PROFESSIONAL_EXPERIENCE
+            if is_professional_hub
+            else _SCHOOL_YEARS
+            if is_school
+            else _STANDARD_YEARS
+        )
         year_counts: dict[str, int] = {year: 0 for year in base_years}
 
         for student in matched_students:

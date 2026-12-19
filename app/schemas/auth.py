@@ -71,7 +71,7 @@ class UpdateProfileRequest(BaseModel):
     """Payload for updating the current user's profile settings."""
 
     full_name: str | None = Field(default=None, max_length=100)
-    institutionType: Literal["college", "school"] | None = None
+    institutionType: Literal["college", "school", "professional"] | None = None
     college: str | None = Field(default=None, max_length=120)
     city: str | None = Field(default=None, max_length=80)
     state: str | None = Field(default=None, max_length=80)

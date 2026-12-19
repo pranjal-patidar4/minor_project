@@ -918,46 +918,91 @@ function AdminPanel({
 
             <div className="wp-card">
               <h3>College &amp; Community Admins Overview</h3>
-              <p>Only campuses and communities with an explicitly assigned admin are shown.</p>
+              <p>
+                {isGlobalAdmin
+                  ? "All campuses and communities under your Super Admin access, plus explicitly assigned admins."
+                  : "Campuses and communities where you are an assigned admin."}
+              </p>
               {(() => {
-                const assignedCollegeRows = collegeOptions
-                  .map((college) => ({
+                const superAdminUsers = (overview?.users ?? []).filter(
+                  (u) => u.role === "admin"
+                );
+                const formatAdminNames = (assignedUsers: AuthUser[], includeSuperAdmins: boolean) => {
+                  const labels: string[] = [];
+                  const seen = new Set<string>();
+                  for (const u of assignedUsers) {
+                    const key = u.email.toLowerCase();
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    const name = u.full_name || u.username;
+                    labels.push(u.role === "admin" ? `${name} (Super Admin)` : name);
+                  }
+                  if (includeSuperAdmins) {
+                    for (const u of superAdminUsers) {
+                      const key = u.email.toLowerCase();
+                      if (seen.has(key)) continue;
+                      seen.add(key);
+                      labels.push(`${u.full_name || u.username} (Super Admin)`);
+                    }
+                  }
+                  return labels;
+                };
+
+                const visibleColleges = isGlobalAdmin
+                  ? collegeOptions
+                  : collegeOptions.filter((college) =>
+                      (currentUser?.adminColleges ?? []).includes(college)
+                    );
+                const visibleCommunities = isGlobalAdmin
+                  ? communityOptions
+                  : communityOptions.filter((comm) =>
+                      (currentUser?.adminCommunities ?? []).includes(comm)
+                    );
+
+                const collegeRows = visibleColleges.map((college) => {
+                  const explicitAdmins = (overview?.users ?? []).filter((u) =>
+                    (u.adminColleges ?? []).includes(college)
+                  );
+                  return {
                     name: college,
-                    admins: (overview?.users ?? [])
-                      .filter((u) => (u.adminColleges ?? []).includes(college))
-                      .map((u) => u.full_name || u.username),
-                  }))
-                  .filter((row) => row.admins.length > 0);
+                    admins: formatAdminNames(explicitAdmins, isGlobalAdmin),
+                  };
+                });
 
-                const assignedCommunityRows = communityOptions
-                  .map((comm) => ({
+                const communityRows = visibleCommunities.map((comm) => {
+                  const explicitAdmins = (overview?.users ?? []).filter((u) =>
+                    (u.adminCommunities ?? []).includes(comm)
+                  );
+                  return {
                     name: comm,
-                    admins: (overview?.users ?? [])
-                      .filter((u) => (u.adminCommunities ?? []).includes(comm))
-                      .map((u) => u.full_name || u.username),
-                  }))
-                  .filter((row) => row.admins.length > 0);
+                    admins: formatAdminNames(explicitAdmins, isGlobalAdmin),
+                  };
+                });
 
-                if (assignedCollegeRows.length === 0 && assignedCommunityRows.length === 0) {
+                if (collegeRows.length === 0 && communityRows.length === 0) {
                   return (
                     <p style={{ margin: 0 }}>
-                      No specific campus or community admins assigned yet.
+                      No campuses or communities assigned to your account yet.
                     </p>
                   );
                 }
 
                 return (
                   <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                    {assignedCollegeRows.map((row) => (
+                    {collegeRows.map((row) => (
                       <div className="wp-meta-row" key={`ov-col-${row.name}`}>
                         <strong style={{ color: "var(--sc-text)" }}>🏫 {row.name}</strong>
-                        <span>{row.admins.join(", ")}</span>
+                        <span>
+                          {row.admins.length > 0 ? row.admins.join(", ") : "Assigned to you"}
+                        </span>
                       </div>
                     ))}
-                    {assignedCommunityRows.map((row) => (
+                    {communityRows.map((row) => (
                       <div className="wp-meta-row" key={`ov-com-${row.name}`}>
                         <strong style={{ color: "var(--sc-text)" }}>👥 {row.name}</strong>
-                        <span>{row.admins.join(", ")}</span>
+                        <span>
+                          {row.admins.length > 0 ? row.admins.join(", ") : "Assigned to you"}
+                        </span>
                       </div>
                     ))}
                   </div>

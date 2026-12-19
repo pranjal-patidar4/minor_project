@@ -86,6 +86,10 @@ function StudentProfile({
       "Class 10",
       "Class 11",
       "Class 12",
+      "Fresher",
+      "0–2 yrs",
+      "2–5 yrs",
+      "5+ yrs",
       ...students.map((s) => s.year),
     ]);
     return ["All Years", ...Array.from(items)];
@@ -267,9 +271,17 @@ function StudentProfile({
 
                   <div className="student-card-education">
                     <span>
-                      {student.institutionType === "school" ? "🏫" : "🎓"} {student.college}
+                      {student.institutionType === "professional"
+                        ? "💼"
+                        : student.institutionType === "school"
+                          ? "🏫"
+                          : "🎓"}{" "}
+                      {student.college}
                     </span>
-                    <span>📚 {student.year}</span>
+                    <span>
+                      {student.institutionType === "professional" ? "⏱" : "📚"}{" "}
+                      {student.year}
+                    </span>
                     {(student.city || student.state) && (
                       <span>
                         ⌖ {[student.city, student.state].filter(Boolean).join(", ")}

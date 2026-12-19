@@ -457,7 +457,7 @@ function CampusExplorer({
           </div>
 
           <div className="campus-filter-row">
-            {["All", "Universities", "Technology", "Management", "School"].map((filter) => (
+            {["All", "Universities", "Technology", "Management", "School", "Professionals"].map((filter) => (
               <button
                 type="button"
                 key={filter}
@@ -479,12 +479,20 @@ function CampusExplorer({
                   return activeFilter === "All"
                     ? true
                     : university.filterCategory !== "School" &&
-                        university.type !== "School";
+                        university.type !== "School" &&
+                        university.filterCategory !== "Professionals" &&
+                        university.type !== "Professionals";
                 }
                 if (activeFilter === "School") {
                   return (
                     university.filterCategory === "School" ||
                     university.type === "School"
+                  );
+                }
+                if (activeFilter === "Professionals") {
+                  return (
+                    university.filterCategory === "Professionals" ||
+                    university.type === "Professionals"
                   );
                 }
                 if (activeFilter === "Technology") {
@@ -539,7 +547,11 @@ function CampusExplorer({
                             color: "var(--sc-accent-text)",
                           }}
                         >
-                          {university.type === "School" ? "🏫" : "🎓"}{" "}
+                          {university.type === "Professionals"
+                            ? "💼"
+                            : university.type === "School"
+                              ? "🏫"
+                              : "🎓"}{" "}
                           {university.campusNames.slice(0, 3).join(", ")}
                           {university.campusNames.length > 3
                             ? ` +${university.campusNames.length - 3} more`
@@ -550,11 +562,16 @@ function CampusExplorer({
                     <div className="university-card-footer">
                       <span className="university-status">
                         <i />
-                        {`${university.registeredStudentCount ?? university.studentCount ?? 0} registered student${
-                          (university.registeredStudentCount ?? university.studentCount ?? 0) === 1
-                            ? ""
-                            : "s"
-                        }`}
+                        {(() => {
+                          const count =
+                            university.registeredStudentCount ??
+                            university.studentCount ??
+                            0;
+                          if (university.type === "Professionals") {
+                            return `${count} registered member${count === 1 ? "" : "s"}`;
+                          }
+                          return `${count} registered student${count === 1 ? "" : "s"}`;
+                        })()}
                       </span>
                       <button
                         type="button"

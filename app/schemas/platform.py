@@ -139,7 +139,7 @@ class ProjectItem(BaseModel):
 
 class CreateStudentRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
-    institutionType: Literal["college", "school"] = "college"
+    institutionType: Literal["college", "school", "professional"] = "college"
     college: str = Field(..., min_length=2, max_length=120)
     city: str | None = Field(default=None, max_length=80)
     state: str | None = Field(default=None, max_length=80)

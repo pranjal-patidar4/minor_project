@@ -42,6 +42,34 @@ const SCHOOL_CLASSES = [
   "Other",
 ];
 
+const EXPERIENCE_LEVELS = [
+  "Fresher",
+  "0–2 yrs",
+  "2–5 yrs",
+  "5+ yrs",
+  "Other",
+];
+
+type ProfileKind = "college" | "school" | "professional";
+
+function resolveProfileKind(raw: string | null | undefined): ProfileKind {
+  if (raw === "school") return "school";
+  if (raw === "professional") return "professional";
+  return "college";
+}
+
+function getYearOptions(kind: ProfileKind): string[] {
+  if (kind === "school") return SCHOOL_CLASSES;
+  if (kind === "professional") return EXPERIENCE_LEVELS;
+  return COLLEGE_YEARS;
+}
+
+function getDefaultYear(kind: ProfileKind): string {
+  if (kind === "school") return "Class 10";
+  if (kind === "professional") return "0–2 yrs";
+  return "1st Year";
+}
+
 function CompleteProfile({
   currentUser,
   isOnboarding = false,
@@ -54,12 +82,10 @@ function CompleteProfile({
   onChat,
   onProfile,
 }: CompleteProfileProps) {
-  const initialType: "college" | "school" =
-    currentUser?.institutionType === "school" ? "school" : "college";
+  const initialType = resolveProfileKind(currentUser?.institutionType);
 
-  const [institutionType, setInstitutionType] = useState<"college" | "school">(
-    initialType
-  );
+  const [institutionType, setInstitutionType] =
+    useState<ProfileKind>(initialType);
   const [fullName, setFullName] = useState(
     currentUser?.full_name || currentUser?.username || ""
   );
@@ -68,7 +94,7 @@ function CompleteProfile({
   const [stateName, setStateName] = useState(currentUser?.state || "");
   const [course, setCourse] = useState(currentUser?.department || "");
   const [classOrYear, setClassOrYear] = useState(
-    currentUser?.year || (initialType === "school" ? "Class 10" : "1st Year")
+    currentUser?.year || getDefaultYear(initialType)
   );
   const [skillsInput, setSkillsInput] = useState(
     currentUser?.skills?.length ? currentUser.skills.join(", ") : ""
@@ -94,26 +120,23 @@ function CompleteProfile({
 
   useEffect(() => {
     if (!currentUser) return;
-    const nextType: "college" | "school" =
-      currentUser.institutionType === "school" ? "school" : "college";
+    const nextType = resolveProfileKind(currentUser.institutionType);
     setInstitutionType(nextType);
     setFullName(currentUser.full_name || currentUser.username || "");
     setCampusName(currentUser.college || "");
     setCity(currentUser.city || "");
     setStateName(currentUser.state || "");
     setCourse(currentUser.department || "");
-    setClassOrYear(
-      currentUser.year || (nextType === "school" ? "Class 10" : "1st Year")
-    );
+    setClassOrYear(currentUser.year || getDefaultYear(nextType));
     setSkillsInput(currentUser.skills?.length ? currentUser.skills.join(", ") : "");
     setBio(currentUser.bio || "");
   }, [currentUser]);
 
-  const handleTypeChange = (nextType: "college" | "school") => {
+  const handleTypeChange = (nextType: ProfileKind) => {
     setInstitutionType(nextType);
-    const options = nextType === "school" ? SCHOOL_CLASSES : COLLEGE_YEARS;
+    const options = getYearOptions(nextType);
     if (!options.includes(classOrYear)) {
-      setClassOrYear(nextType === "school" ? "Class 10" : "1st Year");
+      setClassOrYear(getDefaultYear(nextType));
     }
   };
 
@@ -173,24 +196,25 @@ function CompleteProfile({
   };
 
   const isSchool = institutionType === "school";
-  const yearOptions = isSchool ? SCHOOL_CLASSES : COLLEGE_YEARS;
+  const isProfessional = institutionType === "professional";
+  const yearOptions = getYearOptions(institutionType);
 
   const formContent = (
     <div style={{ maxWidth: "760px", margin: isOnboarding ? "0 auto" : "0" }}>
       <section className="wp-banner" style={{ marginBottom: "20px" }}>
         <div>
           <span className="wp-banner-tag">
-            {isOnboarding ? "STEP 2 OF 2 · WELCOME" : "MY STUDENT PROFILE"}
+            {isOnboarding ? "STEP 2 OF 2 · WELCOME" : "MY PROFILE"}
           </span>
           <h1>
             {isOnboarding
-              ? "Tell us about your College or School"
-              : "Edit Your Student Profile"}
+              ? "Tell us about yourself"
+              : "Edit Your Profile"}
           </h1>
           <p>
             {isOnboarding
-              ? "We automatically create your default student profile so classmates can find you in your campus section and chat. Each account gets one verified profile."
-              : "Update your campus, location, course/stream, and class/year. Changes sync automatically with the University section and Chat."}
+              ? "Whether you're a college student, school student, or working professional — we'll create your default profile so people can find you in the right hub and chat."
+              : "Update your campus or company, location, course/role, and year/experience. Changes sync automatically across the platform."}
           </p>
         </div>
       </section>
@@ -213,7 +237,7 @@ function CompleteProfile({
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
             <button
               type="button"
-              className={`wp-chip ${!isSchool ? "active" : ""}`}
+              className={`wp-chip ${institutionType === "college" ? "active" : ""}`}
               onClick={() => handleTypeChange("college")}
             >
               🎓 College / University Student
@@ -224,6 +248,13 @@ function CompleteProfile({
               onClick={() => handleTypeChange("school")}
             >
               🏫 School Student
+            </button>
+            <button
+              type="button"
+              className={`wp-chip ${isProfessional ? "active" : ""}`}
+              onClick={() => handleTypeChange("professional")}
+            >
+              💼 Working Professional
             </button>
           </div>
         </div>
@@ -245,28 +276,38 @@ function CompleteProfile({
 
           <div>
             <label className="wp-label" htmlFor="cp-campus">
-              {isSchool ? "School Name *" : "College / University Name *"}
+              {isProfessional
+                ? "Company / Organization *"
+                : isSchool
+                  ? "School Name *"
+                  : "College / University Name *"}
             </label>
             <input
               id="cp-campus"
               className="wp-input"
-              list="cp-campus-suggestions"
+              list={isProfessional ? undefined : "cp-campus-suggestions"}
               value={campusName}
               onChange={(e) => setCampusName(e.target.value)}
               placeholder={
-                isSchool
-                  ? "e.g. Delhi Public School"
-                  : "e.g. Acropolis Institute"
+                isProfessional
+                  ? "e.g. TCS, Infosys, Freelancer"
+                  : isSchool
+                    ? "e.g. Delhi Public School"
+                    : "e.g. Acropolis Institute"
               }
               required
             />
-            <datalist id="cp-campus-suggestions">
-              {campuses.map((c) => (
-                <option value={c.name} key={c.id} />
-              ))}
-            </datalist>
+            {!isProfessional && (
+              <datalist id="cp-campus-suggestions">
+                {campuses.map((c) => (
+                  <option value={c.name} key={c.id} />
+                ))}
+              </datalist>
+            )}
             <small style={{ color: "var(--sc-text-muted)", fontSize: "11px" }}>
-              Pick an official campus or type your own — unlisted campuses show under Other Universities / Other Schools until approved by Global Admin.
+              {isProfessional
+                ? "Your profile will appear under Professionals & Alumni — separate from student counts."
+                : "Pick an official campus or type your own — unlisted campuses show under Other Universities / Other Schools until approved by Global Admin."}
             </small>
           </div>
 
@@ -300,7 +341,11 @@ function CompleteProfile({
 
           <div>
             <label className="wp-label" htmlFor="cp-course">
-              {isSchool ? "Stream / Section *" : "Course / Branch *"}
+              {isProfessional
+                ? "Job Role / Field *"
+                : isSchool
+                  ? "Stream / Section *"
+                  : "Course / Branch *"}
             </label>
             <input
               id="cp-course"
@@ -308,9 +353,11 @@ function CompleteProfile({
               value={course}
               onChange={(e) => setCourse(e.target.value)}
               placeholder={
-                isSchool
-                  ? "e.g. Science (PCM), Commerce, Arts"
-                  : "e.g. Computer Science, B.Tech, BCA"
+                isProfessional
+                  ? "e.g. Software Engineer, Data Analyst"
+                  : isSchool
+                    ? "e.g. Science (PCM), Commerce, Arts"
+                    : "e.g. Computer Science, B.Tech, BCA"
               }
               required
             />
@@ -318,7 +365,11 @@ function CompleteProfile({
 
           <div>
             <label className="wp-label" htmlFor="cp-year">
-              {isSchool ? "Class *" : "Academic Year *"}
+              {isProfessional
+                ? "Experience *"
+                : isSchool
+                  ? "Class *"
+                  : "Academic Year *"}
             </label>
             <select
               id="cp-year"

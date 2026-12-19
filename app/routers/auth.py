@@ -377,6 +377,8 @@ async def ensure_campus_for_student(
     the Global Admin approval request flow. Unmatched students are automatically
     grouped under 'Other Universities' or 'Other Schools'.
     """
+    if institution_type == "professional":
+        return None
     clean_college = " ".join(college.split())
     if not clean_college:
         return None
@@ -462,7 +464,13 @@ async def update_me(
         students = db["students"]
         display_name = full_name or current_user.username
         initials = _make_initials(display_name)
-        default_year = "Class 10" if institution_type == "school" else "1st Year"
+        default_year = (
+            "Class 10"
+            if institution_type == "school"
+            else "0–2 yrs"
+            if institution_type == "professional"
+            else "1st Year"
+        )
         resolved_year = year or default_year
         resolved_skills = cleaned_skills or ["Student"]
 

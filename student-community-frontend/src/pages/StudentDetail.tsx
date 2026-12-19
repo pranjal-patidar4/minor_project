@@ -45,7 +45,11 @@ function StudentDetail({
             <div className="student-detail-initials">{student.initials}</div>
 
             <div>
-              <span className="student-detail-eyebrow">STUDENT PROFILE</span>
+              <span className="student-detail-eyebrow">
+                {student.institutionType === "professional"
+                  ? "PROFESSIONAL PROFILE"
+                  : "STUDENT PROFILE"}
+              </span>
               <h1>{student.name}</h1>
               <p>{student.department}</p>
               <div className="student-detail-tags">
@@ -58,7 +62,13 @@ function StudentDetail({
             </div>
           </div>
           <span className="student-detail-status">
-            {student.isRegistered ? "✓ Registered" : "Student"}
+            {student.institutionType === "professional"
+              ? student.isRegistered
+                ? "✓ Professional"
+                : "Professional"
+              : student.isRegistered
+                ? "✓ Registered"
+                : "Student"}
           </span>
         </section>
 
@@ -72,9 +82,17 @@ function StudentDetail({
           </section>
 
           <section className="student-detail-card">
-            <h2>Education</h2>
+            <h2>
+              {student.institutionType === "professional" ? "Work & Experience" : "Education"}
+            </h2>
             <div className="student-detail-info">
-              <span>{student.institutionType === "school" ? "School" : "College / Campus"}</span>
+              <span>
+                {student.institutionType === "professional"
+                  ? "Company / Organization"
+                  : student.institutionType === "school"
+                    ? "School"
+                    : "College / Campus"}
+              </span>
               <strong>{student.college}</strong>
             </div>
             {(student.city || student.state) && (
@@ -84,11 +102,23 @@ function StudentDetail({
               </div>
             )}
             <div className="student-detail-info">
-              <span>{student.institutionType === "school" ? "Stream / Section" : "Course / Department"}</span>
+              <span>
+                {student.institutionType === "professional"
+                  ? "Job Role / Field"
+                  : student.institutionType === "school"
+                    ? "Stream / Section"
+                    : "Course / Department"}
+              </span>
               <strong>{student.department}</strong>
             </div>
             <div className="student-detail-info">
-              <span>{student.institutionType === "school" ? "Class" : "Academic Year"}</span>
+              <span>
+                {student.institutionType === "professional"
+                  ? "Experience"
+                  : student.institutionType === "school"
+                    ? "Class"
+                    : "Academic Year"}
+              </span>
               <strong>{student.year}</strong>
             </div>
           </section>

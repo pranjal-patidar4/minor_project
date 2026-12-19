@@ -35,7 +35,7 @@ export type AuthUser = {
   username: string;
   email: string;
   full_name?: string | null;
-  institutionType?: "college" | "school" | string | null;
+  institutionType?: "college" | "school" | "professional" | string | null;
   college?: string | null;
   city?: string | null;
   state?: string | null;
@@ -147,7 +147,7 @@ export type Student = {
   userId?: string | null;
   email?: string | null;
   isRegistered?: boolean;
-  institutionType?: "college" | "school" | string | null;
+  institutionType?: "college" | "school" | "professional" | string | null;
   name: string;
   initials: string;
   college: string;
@@ -817,7 +817,7 @@ export type AdminOverview = {
 
 export async function updateCurrentUser(payload: {
   full_name?: string;
-  institutionType?: "college" | "school";
+  institutionType?: "college" | "school" | "professional";
   college?: string;
   city?: string;
   state?: string;

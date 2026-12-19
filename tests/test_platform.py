@@ -526,6 +526,73 @@ def test_post_registration_school_student_auto_creates_profile_and_campus(client
     assert any(u["email"] == "rohan.school@example.com" for u in chat_users)
 
 
+def test_working_professional_routes_to_professionals_hub_only(client, fake_db) -> None:
+    fake_db["universities"].docs.append(
+        {
+            "id": 1,
+            "name": "Acropolis Institute",
+            "short": "AI",
+            "location": "Indore",
+            "type": "Private Institute",
+            "color": "acropolis",
+            "description": "Engineering campus",
+        }
+    )
+
+    pro_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "amit_dev",
+            "email": "amit.dev@company.com",
+            "password": "StrongPass123!",
+            "full_name": "Amit Sharma",
+        },
+    )
+    assert pro_reg.status_code == 201
+    pro_headers = {"Authorization": f"Bearer {pro_reg.json()['access_token']}"}
+
+    saved = client.patch(
+        "/auth/me",
+        headers=pro_headers,
+        json={
+            "institutionType": "professional",
+            "college": "TCS Indore",
+            "city": "Indore",
+            "state": "Madhya Pradesh",
+            "department": "Software Engineer",
+            "year": "2–5 yrs",
+            "skills": ["Python", "Cloud"],
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["institutionType"] == "professional"
+    assert saved.json()["profileCompleted"] is True
+
+    # Must NOT auto-create a campus doc in db["universities"]
+    assert all(u["name"] != "TCS Indore" for u in fake_db["universities"].docs)
+
+    universities = client.get("/universities").json()
+    pros = next(u for u in universities if u["name"] == "Professionals & Alumni")
+    assert pros["isOtherHub"] is True
+    assert pros["type"] == "Professionals"
+    assert pros["filterCategory"] == "Professionals"
+    assert pros["registeredStudentCount"] == 1
+    assert pros["campusNames"] == ["TCS Indore"]
+    assert pros["yearCounts"]["2–5 yrs"] == 1
+
+    # Must NOT appear in Other Universities or Other Schools
+    other_unis = next(u for u in universities if u["name"] == "Other Universities")
+    other_schools = next(u for u in universities if u["name"] == "Other Schools")
+    assert other_unis["registeredStudentCount"] == 0
+    assert other_schools["registeredStudentCount"] == 0
+
+    # Also searchable in Chat directory
+    assert any(
+        u["email"] == "amit.dev@company.com"
+        for u in client.get("/chats/users?search=TCS").json()
+    )
+
+
 def test_two_user_direct_chat_flow(client) -> None:
     user1 = client.post(
         "/auth/register",

@@ -33,6 +33,34 @@ const SCHOOL_CLASSES = [
   "Other",
 ];
 
+const EXPERIENCE_LEVELS = [
+  "Fresher",
+  "0–2 yrs",
+  "2–5 yrs",
+  "5+ yrs",
+  "Other",
+];
+
+type ProfileKind = "college" | "school" | "professional";
+
+function resolveProfileKind(raw: string | null | undefined): ProfileKind {
+  if (raw === "school") return "school";
+  if (raw === "professional") return "professional";
+  return "college";
+}
+
+function getYearOptions(kind: ProfileKind): string[] {
+  if (kind === "school") return SCHOOL_CLASSES;
+  if (kind === "professional") return EXPERIENCE_LEVELS;
+  return COLLEGE_YEARS;
+}
+
+function getDefaultYear(kind: ProfileKind): string {
+  if (kind === "school") return "Class 10";
+  if (kind === "professional") return "0–2 yrs";
+  return "1st Year";
+}
+
 type SettingsProps = {
   onLogout: () => void;
   onDashboard: () => void;
@@ -67,8 +95,8 @@ function Settings({
   const loginTimeIso = getStoredLoginTime();
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [institutionType, setInstitutionType] = useState<"college" | "school">(
-    currentUser?.institutionType === "school" ? "school" : "college"
+  const [institutionType, setInstitutionType] = useState<ProfileKind>(
+    resolveProfileKind(currentUser?.institutionType)
   );
   const [fullName, setFullName] = useState(
     currentUser?.full_name || currentUser?.username || ""
@@ -79,7 +107,7 @@ function Settings({
   const [course, setCourse] = useState(currentUser?.department || "");
   const [classOrYear, setClassOrYear] = useState(
     currentUser?.year ||
-      (currentUser?.institutionType === "school" ? "Class 10" : "1st Year")
+      getDefaultYear(resolveProfileKind(currentUser?.institutionType))
   );
   const [skillsInput, setSkillsInput] = useState(
     currentUser?.skills?.length ? currentUser.skills.join(", ") : ""
@@ -113,17 +141,14 @@ function Settings({
   }, [currentUser?.email, isGuest]);
 
   const syncFormFromUser = (user: AuthUser | null | undefined) => {
-    const nextType: "college" | "school" =
-      user?.institutionType === "school" ? "school" : "college";
+    const nextType = resolveProfileKind(user?.institutionType);
     setInstitutionType(nextType);
     setFullName(user?.full_name || user?.username || "");
     setCampusName(user?.college || "");
     setCity(user?.city || "");
     setStateName(user?.state || "");
     setCourse(user?.department || "");
-    setClassOrYear(
-      user?.year || (nextType === "school" ? "Class 10" : "1st Year")
-    );
+    setClassOrYear(user?.year || getDefaultYear(nextType));
     setSkillsInput(user?.skills?.length ? user.skills.join(", ") : "");
     setBio(user?.bio || "");
   };
@@ -134,11 +159,11 @@ function Settings({
     }
   }, [currentUser, isEditingProfile]);
 
-  const handleTypeChange = (nextType: "college" | "school") => {
+  const handleTypeChange = (nextType: ProfileKind) => {
     setInstitutionType(nextType);
-    const options = nextType === "school" ? SCHOOL_CLASSES : COLLEGE_YEARS;
+    const options = getYearOptions(nextType);
     if (!options.includes(classOrYear)) {
-      setClassOrYear(nextType === "school" ? "Class 10" : "1st Year");
+      setClassOrYear(getDefaultYear(nextType));
     }
   };
 
@@ -232,8 +257,10 @@ function Settings({
   const sharedFilesText = stats ? String(stats.sharedFiles ?? 0) : "--";
 
   const isSchoolUser = currentUser?.institutionType === "school";
+  const isProfessionalUser = currentUser?.institutionType === "professional";
   const isSchoolForm = institutionType === "school";
-  const yearOptions = isSchoolForm ? SCHOOL_CLASSES : COLLEGE_YEARS;
+  const isProfessionalForm = institutionType === "professional";
+  const yearOptions = getYearOptions(institutionType);
 
   return (
     <div className="dashboard-layout">
@@ -323,7 +350,7 @@ function Settings({
                 <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    className={`wp-chip ${!isSchoolForm ? "active" : ""}`}
+                    className={`wp-chip ${institutionType === "college" ? "active" : ""}`}
                     onClick={() => handleTypeChange("college")}
                   >
                     🎓 College / University
@@ -334,6 +361,13 @@ function Settings({
                     onClick={() => handleTypeChange("school")}
                   >
                     🏫 School
+                  </button>
+                  <button
+                    type="button"
+                    className={`wp-chip ${isProfessionalForm ? "active" : ""}`}
+                    onClick={() => handleTypeChange("professional")}
+                  >
+                    💼 Working Professional
                   </button>
                 </div>
               </div>
@@ -354,22 +388,34 @@ function Settings({
 
                 <div>
                   <label className="wp-label" htmlFor="st-campus">
-                    {isSchoolForm ? "School Name *" : "College / University Name *"}
+                    {isProfessionalForm
+                      ? "Company / Organization *"
+                      : isSchoolForm
+                        ? "School Name *"
+                        : "College / University Name *"}
                   </label>
                   <input
                     id="st-campus"
                     className="wp-input"
-                    list="st-campus-list"
+                    list={isProfessionalForm ? undefined : "st-campus-list"}
                     value={campusName}
                     onChange={(e) => setCampusName(e.target.value)}
-                    placeholder={isSchoolForm ? "e.g. Delhi Public School" : "e.g. Acropolis Institute"}
+                    placeholder={
+                      isProfessionalForm
+                        ? "e.g. TCS, Infosys, Freelancer"
+                        : isSchoolForm
+                          ? "e.g. Delhi Public School"
+                          : "e.g. Acropolis Institute"
+                    }
                     required
                   />
-                  <datalist id="st-campus-list">
-                    {campuses.map((c) => (
-                      <option key={c.id} value={c.name} />
-                    ))}
-                  </datalist>
+                  {!isProfessionalForm && (
+                    <datalist id="st-campus-list">
+                      {campuses.map((c) => (
+                        <option key={c.id} value={c.name} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
 
                 <div>
@@ -402,21 +448,35 @@ function Settings({
 
                 <div>
                   <label className="wp-label" htmlFor="st-course">
-                    {isSchoolForm ? "Stream / Section *" : "Course / Branch *"}
+                    {isProfessionalForm
+                      ? "Job Role / Field *"
+                      : isSchoolForm
+                        ? "Stream / Section *"
+                        : "Course / Branch *"}
                   </label>
                   <input
                     id="st-course"
                     className="wp-input"
                     value={course}
                     onChange={(e) => setCourse(e.target.value)}
-                    placeholder={isSchoolForm ? "e.g. Science (PCM)" : "e.g. Computer Science"}
+                    placeholder={
+                      isProfessionalForm
+                        ? "e.g. Software Engineer, Data Analyst"
+                        : isSchoolForm
+                          ? "e.g. Science (PCM)"
+                          : "e.g. Computer Science"
+                    }
                     required
                   />
                 </div>
 
                 <div>
                   <label className="wp-label" htmlFor="st-year">
-                    {isSchoolForm ? "Class *" : "Academic Year *"}
+                    {isProfessionalForm
+                      ? "Experience *"
+                      : isSchoolForm
+                        ? "Class *"
+                        : "Academic Year *"}
                   </label>
                   <select
                     id="st-year"
@@ -498,17 +558,25 @@ function Settings({
                 </strong>
               </div>
               <div className="wp-meta-row">
-                <span>Student Type</span>
+                <span>Profile Type</span>
                 <strong className="wp-meta-value">
                   {currentUser.institutionType
-                    ? isSchoolUser
-                      ? "School"
-                      : "College / University"
+                    ? isProfessionalUser
+                      ? "Working Professional"
+                      : isSchoolUser
+                        ? "School"
+                        : "College / University"
                     : "Not set"}
                 </strong>
               </div>
               <div className="wp-meta-row">
-                <span>{isSchoolUser ? "School Name" : "College / Campus"}</span>
+                <span>
+                  {isProfessionalUser
+                    ? "Company / Organization"
+                    : isSchoolUser
+                      ? "School Name"
+                      : "College / Campus"}
+                </span>
                 <strong className="wp-meta-value">
                   {currentUser.college || "Not set"}
                 </strong>
@@ -520,13 +588,25 @@ function Settings({
                 </strong>
               </div>
               <div className="wp-meta-row">
-                <span>{isSchoolUser ? "Stream / Section" : "Course / Branch"}</span>
+                <span>
+                  {isProfessionalUser
+                    ? "Job Role / Field"
+                    : isSchoolUser
+                      ? "Stream / Section"
+                      : "Course / Branch"}
+                </span>
                 <strong className="wp-meta-value">
                   {currentUser.department || "Not set"}
                 </strong>
               </div>
               <div className="wp-meta-row">
-                <span>{isSchoolUser ? "Class" : "Year"}</span>
+                <span>
+                  {isProfessionalUser
+                    ? "Experience"
+                    : isSchoolUser
+                      ? "Class"
+                      : "Year"}
+                </span>
                 <strong className="wp-meta-value">
                   {currentUser.year || "Not set"}
                 </strong>
