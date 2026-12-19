@@ -761,6 +761,7 @@ export type UploadRequestItem = {
 };
 
 export type AdminOverview = {
+  visibleScope?: "all" | "scoped" | "none";
   counts: {
     users: number;
     students: number;

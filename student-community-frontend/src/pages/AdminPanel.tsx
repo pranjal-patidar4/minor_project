@@ -62,6 +62,9 @@ function AdminPanel({
   const [savingScopes, setSavingScopes] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [emailSearch, setEmailSearch] = useState("");
+  const [emailPage, setEmailPage] = useState(1);
+  const EMAILS_PER_PAGE = 10;
 
   const syncScopeSelection = (user: AuthUser | undefined) => {
     if (!user) return;
@@ -392,6 +395,21 @@ function AdminPanel({
 
   const pendingRequests = (overview?.requests ?? []).filter((r) => r.status === "pending");
 
+  const filteredEmailUsers = (overview?.users ?? []).filter((u) => {
+    const term = emailSearch.trim().toLowerCase();
+    if (!term) return true;
+    const name = (u.full_name || u.username || "").toLowerCase();
+    const email = (u.email || "").toLowerCase();
+    return name.includes(term) || email.includes(term);
+  });
+  const totalEmailPages = Math.max(1, Math.ceil(filteredEmailUsers.length / EMAILS_PER_PAGE));
+  const safeEmailPage = Math.min(emailPage, totalEmailPages);
+  const pageStartIndex = (safeEmailPage - 1) * EMAILS_PER_PAGE;
+  const paginatedEmailUsers = filteredEmailUsers.slice(
+    pageStartIndex,
+    pageStartIndex + EMAILS_PER_PAGE
+  );
+
   return (
     <div className="dashboard-layout">
       <Sidebar
@@ -458,7 +476,8 @@ function AdminPanel({
           </div>
         </section>
 
-        {/* Assign Admins for Colleges & Communities */}
+        {/* Assign Admins for Colleges & Communities (Super Admin only) */}
+        {isGlobalAdmin && (
         <section className="wp-card" style={{ marginBottom: "20px" }}>
           <div className="wp-meta-row" style={{ marginBottom: "10px", flexWrap: "wrap" }}>
             <div>
@@ -580,12 +599,30 @@ function AdminPanel({
                 </div>
               </div>
 
-              <button type="submit" className="wp-primary-btn" disabled={savingScopes}>
-                {savingScopes ? "Saving Assignments..." : "Save College & Community Admins"}
-              </button>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+                <button type="submit" className="wp-primary-btn" disabled={savingScopes}>
+                  {savingScopes ? "Saving Assignments..." : "Save College & Community Admins"}
+                </button>
+                {(() => {
+                  const selectedUser = overview.users.find((u) => u.id === selectedUserId);
+                  if (!selectedUser) return null;
+                  return (
+                    <button
+                      type="button"
+                      className="wp-secondary-btn"
+                      onClick={() => handleToggleRole(selectedUser)}
+                    >
+                      {selectedUser.role === "admin"
+                        ? "Set Selected as Member"
+                        : "Set Selected as Super Admin"}
+                    </button>
+                  );
+                })()}
+              </div>
             </form>
           )}
         </section>
+        )}
 
         <section className="wp-card" style={{ marginBottom: "20px" }}>
           <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
@@ -707,72 +744,108 @@ function AdminPanel({
 
         <div className="wp-two-col">
           <section className="wp-card">
-            <h3>Registered Accounts &amp; Assigned Scopes</h3>
-            <p>Global role plus assigned College &amp; Community admin permissions.</p>
-            {loading ? (
-              <p>Loading accounts...</p>
-            ) : !overview || overview.users.length === 0 ? (
-              <p>No registered accounts found.</p>
-            ) : (
-              <div className="wp-table-wrap">
-                <table className="wp-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Role</th>
-                      <th>Assigned Colleges / Communities</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {overview.users.map((user) => (
-                      <tr key={user.id}>
-                        <td>
-                          <div>{user.full_name || user.username}</div>
-                          <small style={{ color: "var(--sc-text-muted)" }}>{user.email}</small>
-                        </td>
-                        <td>
-                          <span className="wp-badge">{user.role}</span>
-                        </td>
-                        <td>
-                          <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-                            {(user.adminColleges ?? []).map((c) => (
-                              <span className="wp-badge" key={`col-${c}`}>🏫 {c}</span>
-                            ))}
-                            {(user.adminCommunities ?? []).map((cm) => (
-                              <span className="wp-badge" key={`com-${cm}`}>👥 {cm}</span>
-                            ))}
-                            {(user.adminColleges?.length ?? 0) === 0 &&
-                              (user.adminCommunities?.length ?? 0) === 0 && (
-                                <small style={{ color: "var(--sc-text-muted)" }}>
-                                  {user.role === "admin" ? "All (Super Admin)" : "None"}
-                                </small>
-                              )}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                            <button
-                              type="button"
-                              className="wp-secondary-btn"
-                              onClick={() => handleToggleRole(user)}
-                            >
-                              {user.role === "admin" ? "Set member" : "Set super admin"}
-                            </button>
-                            <button
-                              type="button"
-                              className="wp-secondary-btn"
-                              onClick={() => syncScopeSelection(user)}
-                            >
-                              Assign
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="wp-meta-row" style={{ marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Registered Emails</h3>
+                <p style={{ margin: "4px 0 0" }}>
+                  {isGlobalAdmin
+                    ? "All registered accounts across Campus Hub (Super Admin view)."
+                    : "Registered students in your assigned colleges & communities."}
+                </p>
               </div>
+              <span className="wp-badge">
+                {filteredEmailUsers.length} {filteredEmailUsers.length === 1 ? "Student" : "Students"}
+              </span>
+            </div>
+
+            <div style={{ marginBottom: "12px" }}>
+              <input
+                type="text"
+                className="wp-input"
+                value={emailSearch}
+                onChange={(e) => {
+                  setEmailSearch(e.target.value);
+                  setEmailPage(1);
+                }}
+                placeholder="Search by name or email..."
+              />
+            </div>
+
+            {loading ? (
+              <p>Loading registered emails...</p>
+            ) : filteredEmailUsers.length === 0 ? (
+              <p>No registered emails found.</p>
+            ) : (
+              <>
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedEmailUsers.map((user) => (
+                        <tr key={user.id}>
+                          <td>{user.full_name || user.username}</td>
+                          <td style={{ color: "var(--sc-text-muted)" }}>{user.email}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {totalEmailPages > 1 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      flexWrap: "wrap",
+                      marginTop: "14px",
+                    }}
+                  >
+                    <small style={{ color: "var(--sc-text-muted)" }}>
+                      Showing {pageStartIndex + 1}–
+                      {Math.min(pageStartIndex + EMAILS_PER_PAGE, filteredEmailUsers.length)} of{" "}
+                      {filteredEmailUsers.length}
+                    </small>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="wp-secondary-btn"
+                        disabled={safeEmailPage <= 1}
+                        onClick={() => setEmailPage((p) => Math.max(1, p - 1))}
+                      >
+                        ← Prev
+                      </button>
+                      {Array.from({ length: totalEmailPages }, (_, idx) => idx + 1).map((pageNum) => (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          className={
+                            pageNum === safeEmailPage ? "wp-primary-btn" : "wp-secondary-btn"
+                          }
+                          style={{ padding: "6px 12px", minWidth: "34px" }}
+                          onClick={() => setEmailPage(pageNum)}
+                        >
+                          {pageNum}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="wp-secondary-btn"
+                        disabled={safeEmailPage >= totalEmailPages}
+                        onClick={() => setEmailPage((p) => Math.min(totalEmailPages, p + 1))}
+                      >
+                        Next →
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </section>
 

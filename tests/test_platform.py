@@ -173,14 +173,14 @@ def test_files_announcements_admin_and_profile_settings(client, fake_db) -> None
     )
     assert ann_req.status_code == 201
 
-    # Regular member cannot promote themselves
-    overview = client.get("/admin/overview")
-    assert overview.status_code == 200
-    assert overview.json()["counts"]["users"] == 1
-    assert overview.json()["counts"]["pendingRequests"] == 2
-    assert "hashed_password" not in overview.json()["users"][0]
+    # Unauthenticated / regular members cannot enumerate all registered user emails
+    anon_overview = client.get("/admin/overview")
+    assert anon_overview.status_code == 200
+    assert anon_overview.json()["visibleScope"] == "none"
+    assert anon_overview.json()["users"] == []
 
-    user_id = overview.json()["users"][0]["id"]
+    # Regular member cannot promote themselves
+    user_id = client.get("/auth/me", headers=headers).json()["id"]
     self_promote = client.patch(
         f"/admin/users/{user_id}/role",
         headers=headers,
@@ -188,7 +188,7 @@ def test_files_announcements_admin_and_profile_settings(client, fake_db) -> None
     )
     assert self_promote.status_code == 403
 
-    # Owner Super Admin (pranjal@example.com) automatically gets admin role
+    # Owner Super Admin (pranjal@example.com) automatically gets admin role and sees all emails
     owner_reg = client.post(
         "/auth/register",
         json={
@@ -201,6 +201,13 @@ def test_files_announcements_admin_and_profile_settings(client, fake_db) -> None
     assert owner_reg.status_code == 201
     assert owner_reg.json()["user"]["role"] == "admin"
     owner_headers = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+
+    owner_overview = client.get("/admin/overview", headers=owner_headers)
+    assert owner_overview.status_code == 200
+    assert owner_overview.json()["visibleScope"] == "all"
+    assert owner_overview.json()["counts"]["users"] == 2
+    assert owner_overview.json()["counts"]["pendingRequests"] == 2
+    assert all("hashed_password" not in u for u in owner_overview.json()["users"])
 
     role_resp = client.patch(
         f"/admin/users/{user_id}/role",
@@ -913,6 +920,27 @@ def test_scoped_college_and_community_admin_permissions(client) -> None:
     # Scoped admin sees only their target request in /requests
     visible_reqs = client.get("/requests", headers=scoped_headers).json()
     assert [r["targetName"] for r in visible_reqs] == ["Coding & Development"]
+
+    # Scoped admin sees only registered users in their assigned college/community (not unrelated users)
+    client.post(
+        "/auth/register",
+        json={
+            "username": "other_college_stu",
+            "email": "other@iit.edu",
+            "password": "StrongPass123!",
+            "full_name": "Other College Student",
+        },
+    )
+    scoped_overview = client.get("/admin/overview", headers=scoped_headers).json()
+    assert scoped_overview["visibleScope"] == "scoped"
+    scoped_emails = {u["email"] for u in scoped_overview["users"]}
+    assert "scoped@campus.edu" in scoped_emails
+    assert "other@iit.edu" not in scoped_emails
+
+    # Super Admin sees all registered emails
+    owner_overview = client.get("/admin/overview", headers=owner_headers).json()
+    assert owner_overview["visibleScope"] == "all"
+    assert "other@iit.edu" in {u["email"] for u in owner_overview["users"]}
 
     # Can approve assigned community request, blocked on unassigned community request
     assert (

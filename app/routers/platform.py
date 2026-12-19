@@ -2167,9 +2167,12 @@ async def review_upload_request(
 
 
 @router.get("/admin/overview", summary="Get admin and teacher management overview")
-async def get_admin_overview(db=Depends(get_database)) -> dict[str, Any]:
-    users_docs = await db["users"].find({}, {"hashed_password": 0}).to_list(200)
-    users = [UserResponse.from_mongo(doc).model_dump() for doc in users_docs]
+async def get_admin_overview(
+    current_user: UserResponse | None = Depends(get_optional_current_user),
+    db=Depends(get_database),
+) -> dict[str, Any]:
+    users_docs = await db["users"].find({}, {"hashed_password": 0}).to_list(1000)
+    all_users = [UserResponse.from_mongo(doc).model_dump() for doc in users_docs]
     communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     announcements = await db["announcements"].find({}, {"_id": 0}).sort("id", -1).to_list(50)
@@ -2179,7 +2182,59 @@ async def get_admin_overview(db=Depends(get_database)) -> dict[str, Any]:
     students_count = await db["students"].count_documents({})
     pending_requests = sum(1 for r in requests_list if r.get("status") == "pending")
 
+    is_super_admin = bool(
+        current_user
+        and (
+            current_user.role == "admin"
+            or current_user.email in SUPER_ADMIN_EMAILS
+        )
+    )
+    scoped_colleges = list(current_user.adminColleges or []) if current_user else []
+    scoped_communities = list(current_user.adminCommunities or []) if current_user else []
+
+    if is_super_admin:
+        visible_scope = "all"
+        users = all_users
+    elif current_user and (scoped_colleges or scoped_communities):
+        visible_scope = "scoped"
+        college_norms = {" ".join(c.split()).lower() for c in scoped_colleges if c.strip()}
+        comm_norms = {" ".join(c.split()).lower() for c in scoped_communities if c.strip()}
+        allowed_emails: set[str] = {current_user.email.strip().lower()}
+        allowed_college_aliases: set[str] = set(college_norms)
+
+        for uni in universities:
+            uni_name_norm = " ".join(str(uni.get("name") or "").split()).lower()
+            uni_short_norm = " ".join(str(uni.get("short") or "").split()).lower()
+            if uni_name_norm in college_norms or uni_short_norm in college_norms:
+                if uni_name_norm:
+                    allowed_college_aliases.add(uni_name_norm)
+                if uni_short_norm:
+                    allowed_college_aliases.add(uni_short_norm)
+                for raw_email in uni.get("memberEmails") or []:
+                    em = str(raw_email or "").strip().lower()
+                    if em:
+                        allowed_emails.add(em)
+
+        for comm in communities:
+            comm_name_norm = " ".join(str(comm.get("name") or "").split()).lower()
+            if comm_name_norm in comm_norms:
+                for raw_email in comm.get("memberEmails") or []:
+                    em = str(raw_email or "").strip().lower()
+                    if em:
+                        allowed_emails.add(em)
+
+        users = []
+        for u in all_users:
+            u_email = str(u.get("email") or "").strip().lower()
+            u_college = " ".join(str(u.get("college") or "").split()).lower()
+            if u_email in allowed_emails or (u_college and u_college in allowed_college_aliases):
+                users.append(u)
+    else:
+        visible_scope = "none"
+        users = []
+
     return {
+        "visibleScope": visible_scope,
         "counts": {
             "users": len(users),
             "students": students_count,
