@@ -132,9 +132,60 @@ function Universities({
     !isGuest &&
     canManageTarget(currentUser, "college", selectedUniversity?.name);
 
-  const filteredDepartments = useMemo(() => {
+  const isOtherHubSelected = Boolean(selectedUniversity?.isOtherHub);
+  const isOtherSchoolHub =
+    isOtherHubSelected && selectedUniversity?.type === "School";
+
+  const displayGroups = useMemo(() => {
     if (!selectedUniversity) return [];
     const term = searchStudent.trim().toLowerCase();
+
+    if (selectedUniversity.isOtherHub) {
+      const campusMap = new Map<string, Student[]>();
+      for (const st of selectedUniversity.students) {
+        const campusLabel = (st.college || "").trim() || (
+          isOtherSchoolHub ? "Unnamed School" : "Unnamed College"
+        );
+        const list = campusMap.get(campusLabel) || [];
+        list.push(st);
+        campusMap.set(campusLabel, list);
+      }
+
+      return Array.from(campusMap.entries())
+        .filter(
+          ([campusName]) =>
+            selectedDepartment === "All Departments" ||
+            campusName === selectedDepartment
+        )
+        .map(([campusName, studentsInCampus]) => {
+          const years: Record<string, number> = {};
+          for (const st of studentsInCampus) {
+            const yr = st.year || "Unspecified";
+            years[yr] = (years[yr] || 0) + 1;
+          }
+          const matchingStudents = studentsInCampus.filter((student) => {
+            const yearOk =
+              selectedYear === "All Years" || student.year === selectedYear;
+            const searchOk =
+              !term ||
+              student.name.toLowerCase().includes(term) ||
+              (student.college || "").toLowerCase().includes(term) ||
+              (student.department || "").toLowerCase().includes(term) ||
+              (student.city || "").toLowerCase().includes(term) ||
+              student.skills.some((skill) =>
+                skill.toLowerCase().includes(term)
+              );
+            return yearOk && searchOk;
+          });
+          return {
+            name: campusName,
+            studentCount: studentsInCampus.length,
+            years,
+            filteredStudents: matchingStudents,
+          };
+        })
+        .filter((group) => group.filteredStudents.length > 0 || !term);
+    }
 
     return selectedUniversity.departments
       .filter(
@@ -149,6 +200,7 @@ function Universities({
           const searchOk =
             !term ||
             student.name.toLowerCase().includes(term) ||
+            (student.college || "").toLowerCase().includes(term) ||
             student.skills.some((skill) =>
               skill.toLowerCase().includes(term)
             );
@@ -160,7 +212,23 @@ function Universities({
           filteredStudents: matchingStudents,
         };
       });
-  }, [selectedUniversity, selectedDepartment, selectedYear, searchStudent]);
+  }, [selectedUniversity, selectedDepartment, selectedYear, searchStudent, isOtherSchoolHub]);
+
+  const filterGroupOptions = useMemo(() => {
+    if (!selectedUniversity) return [];
+    if (selectedUniversity.isOtherHub) {
+      return selectedUniversity.campusNames?.length
+        ? selectedUniversity.campusNames
+        : Array.from(
+            new Set(
+              selectedUniversity.students
+                .map((s) => (s.college || "").trim())
+                .filter(Boolean)
+            )
+          );
+    }
+    return selectedUniversity.departments.map((d) => d.name);
+  }, [selectedUniversity]);
 
   const handleCollegeAnnouncement = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -501,8 +569,28 @@ function Universities({
                 </div>
                 <h3>{uni.name}</h3>
                 <p style={{ marginBottom: "10px" }}>⌖ {uni.location}</p>
+                {uni.isOtherHub && uni.campusNames && uni.campusNames.length > 0 && (
+                  <p
+                    style={{
+                      margin: "0 0 10px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      color: "var(--sc-accent-text)",
+                    }}
+                  >
+                    {uni.type === "School" ? "🏫" : "🎓"}{" "}
+                    {uni.campusNames.slice(0, 3).join(", ")}
+                    {uni.campusNames.length > 3
+                      ? ` +${uni.campusNames.length - 3} more`
+                      : ""}
+                  </p>
+                )}
                 <div className="wp-meta-row">
-                  <span>{uni.totalBranches} Branches</span>
+                  <span>
+                    {uni.isOtherHub
+                      ? `${uni.campusNames?.length ?? 0} ${uni.type === "School" ? "Schools" : "Colleges"}`
+                      : `${uni.totalBranches} Branches`}
+                  </span>
                   <span>{uni.years.length} Years</span>
                   <strong style={{ color: "var(--sc-accent-text)" }}>
                     {uni.registeredStudentCount ?? uni.studentCount ?? 0} Registered
@@ -849,7 +937,13 @@ function Universities({
                     type="text"
                     value={searchStudent}
                     onChange={(e) => setSearchStudent(e.target.value)}
-                    placeholder="Search student name or skill in this university..."
+                    placeholder={
+                      isOtherSchoolHub
+                        ? "Search student, school name, or skill..."
+                        : isOtherHubSelected
+                          ? "Search student, college name, or skill..."
+                          : "Search student name or skill in this university..."
+                    }
                   />
                 </div>
 
@@ -859,10 +953,16 @@ function Universities({
                   value={selectedDepartment}
                   onChange={(e) => setSelectedDepartment(e.target.value)}
                 >
-                  <option>All Departments</option>
-                  {selectedUniversity.departments.map((dept) => (
-                    <option key={dept.name} value={dept.name}>
-                      {dept.name}
+                  <option value="All Departments">
+                    {isOtherSchoolHub
+                      ? "All Schools"
+                      : isOtherHubSelected
+                        ? "All Colleges"
+                        : "All Departments"}
+                  </option>
+                  {filterGroupOptions.map((groupName) => (
+                    <option key={groupName} value={groupName}>
+                      {groupName}
                     </option>
                   ))}
                 </select>
@@ -882,12 +982,32 @@ function Universities({
                 </select>
               </div>
 
-              {/* Departments & Students List */}
+              {/* Departments / Schools / Colleges & Students List */}
               <div className="wp-grid">
-                {filteredDepartments.map((dept) => (
+                {displayGroups.length === 0 && isOtherHubSelected ? (
+                  <article className="wp-card">
+                    <h3>
+                      {isOtherSchoolHub
+                        ? "No schools listed yet"
+                        : "No colleges listed yet"}
+                    </h3>
+                    <p style={{ marginBottom: 0 }}>
+                      {isOtherSchoolHub
+                        ? "When a school student completes their profile with a school not yet officially approved, their school name and profile appear here automatically."
+                        : "When a college student completes their profile with a college not yet officially approved, their college name and profile appear here automatically."}
+                    </p>
+                  </article>
+                ) : null}
+                {displayGroups.map((dept) => (
                   <article className="wp-card" key={dept.name}>
                     <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
-                      <span className="wp-badge">Branch / Dept</span>
+                      <span className="wp-badge">
+                        {isOtherSchoolHub
+                          ? "🏫 School"
+                          : isOtherHubSelected
+                            ? "🎓 College / University"
+                            : "Branch / Dept"}
+                      </span>
                       <span>
                         {dept.filteredStudents.length} student
                         {dept.filteredStudents.length === 1 ? "" : "s"}
@@ -973,8 +1093,8 @@ function Universities({
                                 )}
                               </strong>
                               <small style={{ color: "var(--sc-text-muted)", fontSize: "12px" }}>
-                                {selectedUniversity.isOtherHub && student.college
-                                  ? `${student.college} · `
+                                {isOtherHubSelected && student.department
+                                  ? `${student.department} · `
                                   : ""}
                                 {student.year}
                                 {student.city ? ` · ${student.city}` : ""}

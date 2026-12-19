@@ -452,6 +452,7 @@ def test_post_registration_school_student_auto_creates_profile_and_campus(client
     assert other_schools["filterCategory"] == "School"
     assert other_schools["registeredStudentCount"] == 1
     assert other_schools["studentCount"] == 1
+    assert other_schools["campusNames"] == ["Delhi Public School Indore"]
     assert other_schools["departments"][0]["name"] == "Science (PCM)"
     assert other_schools["departments"][0]["students"][0]["name"] == "Rohan Verma"
     assert other_schools["departments"][0]["students"][0]["college"] == "Delhi Public School Indore"

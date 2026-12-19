@@ -509,9 +509,17 @@ async def get_campus(db=Depends(get_database)) -> dict[str, Any]:
     for hub_def in _OTHER_HUB_DEFINITIONS:
         hub_students = _match_students_for_hub(hub_def, all_students, official_aliases)
         reg_count = sum(1 for st in hub_students if st.get("userId"))
+        campus_names = list(
+            dict.fromkeys(
+                str(st.get("college") or "").strip()
+                for st in hub_students
+                if str(st.get("college") or "").strip()
+            )
+        )
         hub_item = dict(hub_def)
         hub_item["studentCount"] = reg_count
         hub_item["registeredStudentCount"] = reg_count
+        hub_item["campusNames"] = campus_names
         universities.append(hub_item)
 
     return {
@@ -896,12 +904,21 @@ async def list_universities_with_students(
         dept_map: dict[str, list[dict[str, Any]]] = {
             branch: [] for branch in default_branches
         }
+        dept_key_lookup: dict[str, str] = {
+            branch.strip().lower(): branch for branch in default_branches
+        }
         base_years = _SCHOOL_YEARS if is_school else _STANDARD_YEARS
         year_counts: dict[str, int] = {year: 0 for year in base_years}
 
         for student in matched_students:
-            dept = str(student.get("department") or "General").strip()
-            dept_map.setdefault(dept, []).append(student)
+            raw_dept = str(student.get("department") or "General").strip()
+            dept_key = raw_dept.lower()
+            canonical_dept = dept_key_lookup.get(dept_key)
+            if canonical_dept is None:
+                canonical_dept = raw_dept
+                dept_key_lookup[dept_key] = canonical_dept
+                dept_map[canonical_dept] = []
+            dept_map[canonical_dept].append(student)
             yr = str(student.get("year") or "").strip()
             if yr:
                 year_counts[yr] = year_counts.get(yr, 0) + 1
@@ -932,6 +949,14 @@ async def list_universities_with_students(
         item["registeredStudentCount"] = registered_count
         item["studentCount"] = registered_count
         item["totalStudentsInDirectory"] = len(matched_students)
+        if is_other_hub:
+            item["campusNames"] = list(
+                dict.fromkeys(
+                    str(st.get("college") or "").strip()
+                    for st in matched_students
+                    if str(st.get("college") or "").strip()
+                )
+            )
         item["departments"] = departments
         item["students"] = matched_students
         enriched.append(item)

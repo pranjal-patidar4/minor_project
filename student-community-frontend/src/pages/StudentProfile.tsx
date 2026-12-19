@@ -110,13 +110,25 @@ function StudentProfile({
 
       const departmentMatch =
         department === "All Departments" ||
-        student.department === department;
+        student.department.toLowerCase() === department.toLowerCase();
 
       const yearMatch = year === "All Years" || student.year === year;
 
       return searchMatch && collegeMatch && departmentMatch && yearMatch;
-    });
+    }).sort((a, b) => Number(Boolean(b.isRegistered)) - Number(Boolean(a.isRegistered)));
   }, [students, search, college, department, year]);
+
+  const DEFAULT_VISIBLE_PROFILES = 12;
+  const hasActiveFilter =
+    Boolean(search.trim()) ||
+    college !== "All Colleges" ||
+    department !== "All Departments" ||
+    year !== "All Years";
+  const displayedStudents = hasActiveFilter
+    ? filteredStudents
+    : filteredStudents.slice(0, DEFAULT_VISIBLE_PROFILES);
+  const isCappedToDefault =
+    !hasActiveFilter && filteredStudents.length > DEFAULT_VISIBLE_PROFILES;
 
   const handleMyProfileClick = () => {
     if (isGuest || !currentUser) {
@@ -228,12 +240,16 @@ function StudentProfile({
         <section className="directory-results">
           <div className="directory-results-heading">
             <h2>Explore Students</h2>
-            <span>{filteredStudents.length} results</span>
+            <span>
+              {isCappedToDefault
+                ? `Showing ${displayedStudents.length} of ${filteredStudents.length} · Search or filter to find more`
+                : `${filteredStudents.length} results`}
+            </span>
           </div>
 
-          {filteredStudents.length > 0 ? (
+          {displayedStudents.length > 0 ? (
             <div className="student-directory-grid">
-              {filteredStudents.map((student) => (
+              {displayedStudents.map((student) => (
                 <article className="student-directory-card" key={student.id}>
                   <div className="student-card-top">
                     <div className="student-card-avatar">

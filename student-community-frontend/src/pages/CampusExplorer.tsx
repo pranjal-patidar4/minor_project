@@ -527,6 +527,25 @@ function CampusExplorer({
                     <p className="university-description">
                       {university.description}
                     </p>
+                    {university.isOtherHub &&
+                      university.campusNames &&
+                      university.campusNames.length > 0 && (
+                        <p
+                          className="university-location"
+                          style={{
+                            marginTop: "6px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            color: "var(--sc-accent-text)",
+                          }}
+                        >
+                          {university.type === "School" ? "🏫" : "🎓"}{" "}
+                          {university.campusNames.slice(0, 3).join(", ")}
+                          {university.campusNames.length > 3
+                            ? ` +${university.campusNames.length - 3} more`
+                            : ""}
+                        </p>
+                      )}
 
                     <div className="university-card-footer">
                       <span className="university-status">

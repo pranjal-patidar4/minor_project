@@ -123,6 +123,7 @@ export type University = {
   studentCount?: number;
   registeredStudentCount?: number;
   isOtherHub?: boolean;
+  campusNames?: string[];
 };
 
 export type Student = {
