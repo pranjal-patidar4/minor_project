@@ -266,7 +266,7 @@ function CompleteProfile({
               ))}
             </datalist>
             <small style={{ color: "var(--sc-text-muted)", fontSize: "11px" }}>
-              Pick an existing campus or type your own — it will be added automatically.
+              Pick an official campus or type your own — unlisted campuses show under Other Universities / Other Schools until approved by Global Admin.
             </small>
           </div>
 

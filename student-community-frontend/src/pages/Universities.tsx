@@ -391,62 +391,66 @@ function Universities({
             </button>
             {selectedUniversity && (
               <>
-                <button
-                  type="button"
-                  className="wp-secondary-btn"
-                  onClick={() => {
-                    if (isGuest || !currentUser) {
-                      setNotice({ type: "error", text: "Please login first to upload or request an announcement." });
-                      return;
-                    }
-                    setActiveForm((prev) => (prev === "announcement" ? "none" : "announcement"));
-                  }}
-                >
-                  {activeForm === "announcement"
-                    ? "Close"
-                    : isAdmin
-                      ? "📢 Upload Announcement"
-                      : "📢 Request Announcement"}
-                </button>
-                <button
-                  type="button"
-                  className="wp-secondary-btn"
-                  onClick={() => {
-                    if (isGuest || !currentUser) {
-                      setNotice({ type: "error", text: "Please login first to upload or request a file." });
-                      return;
-                    }
-                    setActiveForm((prev) => (prev === "file" ? "none" : "file"));
-                  }}
-                >
-                  {activeForm === "file"
-                    ? "Close"
-                    : isAdmin
-                      ? "📁 Upload File"
-                      : "📁 Request File Upload"}
-                </button>
-                <button
-                  type="button"
-                  className="wp-secondary-btn"
-                  onClick={handleJoinCollege}
-                >
-                  {selectedUniversity.isJoined
-                    ? "✓ Joined College"
-                    : hasPendingJoinHere
-                      ? "⏳ Join Requested"
-                      : isAdmin
-                        ? "＋ Join College"
-                        : "＋ Request to Join"}
-                </button>
-                <button
-                  type="button"
-                  className="wp-secondary-btn"
-                  onClick={() =>
-                    setActiveForm((prev) => (prev === "admins" ? "none" : "admins"))
-                  }
-                >
-                  {activeForm === "admins" ? "Close Admins" : "👑 College Admins"}
-                </button>
+                {!selectedUniversity.isOtherHub && (
+                  <>
+                    <button
+                      type="button"
+                      className="wp-secondary-btn"
+                      onClick={() => {
+                        if (isGuest || !currentUser) {
+                          setNotice({ type: "error", text: "Please login first to upload or request an announcement." });
+                          return;
+                        }
+                        setActiveForm((prev) => (prev === "announcement" ? "none" : "announcement"));
+                      }}
+                    >
+                      {activeForm === "announcement"
+                        ? "Close"
+                        : isAdmin
+                          ? "📢 Upload Announcement"
+                          : "📢 Request Announcement"}
+                    </button>
+                    <button
+                      type="button"
+                      className="wp-secondary-btn"
+                      onClick={() => {
+                        if (isGuest || !currentUser) {
+                          setNotice({ type: "error", text: "Please login first to upload or request a file." });
+                          return;
+                        }
+                        setActiveForm((prev) => (prev === "file" ? "none" : "file"));
+                      }}
+                    >
+                      {activeForm === "file"
+                        ? "Close"
+                        : isAdmin
+                          ? "📁 Upload File"
+                          : "📁 Request File Upload"}
+                    </button>
+                    <button
+                      type="button"
+                      className="wp-secondary-btn"
+                      onClick={handleJoinCollege}
+                    >
+                      {selectedUniversity.isJoined
+                        ? "✓ Joined College"
+                        : hasPendingJoinHere
+                          ? "⏳ Join Requested"
+                          : isAdmin
+                            ? "＋ Join College"
+                            : "＋ Request to Join"}
+                    </button>
+                    <button
+                      type="button"
+                      className="wp-secondary-btn"
+                      onClick={() =>
+                        setActiveForm((prev) => (prev === "admins" ? "none" : "admins"))
+                      }
+                    >
+                      {activeForm === "admins" ? "Close Admins" : "👑 College Admins"}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="wp-primary-btn"
@@ -969,6 +973,9 @@ function Universities({
                                 )}
                               </strong>
                               <small style={{ color: "var(--sc-text-muted)", fontSize: "12px" }}>
+                                {selectedUniversity.isOtherHub && student.college
+                                  ? `${student.college} · `
+                                  : ""}
                                 {student.year}
                                 {student.city ? ` · ${student.city}` : ""}
                                 {" · "}

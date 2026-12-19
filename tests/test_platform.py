@@ -407,7 +407,7 @@ def test_create_student_and_universities_breakdown(client, fake_db) -> None:
     assert uni_after["totalStudentsInDirectory"] == 2
 
 
-def test_post_registration_school_student_auto_creates_profile_and_campus(client) -> None:
+def test_post_registration_school_student_auto_creates_profile_and_campus(client, fake_db) -> None:
     reg = client.post(
         "/auth/register",
         json={
@@ -441,17 +441,77 @@ def test_post_registration_school_student_auto_creates_profile_and_campus(client
     assert user_data["city"] == "Indore"
     assert user_data["state"] == "Madhya Pradesh"
 
-    # Auto-created school campus appears in /universities with the student's default profile
+    # Must NOT auto-create an official campus document in db["universities"]
+    assert all(u["name"] != "Delhi Public School Indore" for u in fake_db["universities"].docs)
+
+    # School student is automatically grouped under "Other Schools"
     universities = client.get("/universities").json()
-    dps = next(u for u in universities if u["name"] == "Delhi Public School Indore")
-    assert dps["type"] == "School"
-    assert dps["filterCategory"] == "School"
-    assert dps["location"] == "Indore, Madhya Pradesh"
-    assert dps["totalStudentsInDirectory"] == 1
-    assert dps["departments"][0]["name"] == "Science (PCM)"
-    assert dps["departments"][0]["students"][0]["name"] == "Rohan Verma"
-    assert dps["departments"][0]["students"][0]["isRegistered"] is True
-    assert dps["yearCounts"]["Class 12"] == 1
+    other_schools = next(u for u in universities if u["name"] == "Other Schools")
+    assert other_schools["isOtherHub"] is True
+    assert other_schools["type"] == "School"
+    assert other_schools["filterCategory"] == "School"
+    assert other_schools["registeredStudentCount"] == 1
+    assert other_schools["studentCount"] == 1
+    assert other_schools["departments"][0]["name"] == "Science (PCM)"
+    assert other_schools["departments"][0]["students"][0]["name"] == "Rohan Verma"
+    assert other_schools["departments"][0]["students"][0]["college"] == "Delhi Public School Indore"
+    assert other_schools["departments"][0]["students"][0]["isRegistered"] is True
+    assert other_schools["yearCounts"]["Class 12"] == 1
+
+    # Unlisted college student goes under "Other Universities"
+    college_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "neha_college",
+            "email": "neha.college@example.com",
+            "password": "StrongPass123!",
+            "full_name": "Neha Joshi",
+        },
+    )
+    college_headers = {"Authorization": f"Bearer {college_reg.json()['access_token']}"}
+    client.patch(
+        "/auth/me",
+        headers=college_headers,
+        json={
+            "institutionType": "college",
+            "college": "SGSITS Indore",
+            "city": "Indore",
+            "state": "Madhya Pradesh",
+            "department": "Mechanical",
+            "year": "2nd Year",
+        },
+    )
+    assert all(u["name"] != "SGSITS Indore" for u in fake_db["universities"].docs)
+
+    uni_after = client.get("/universities").json()
+    other_unis = next(u for u in uni_after if u["name"] == "Other Universities")
+    assert other_unis["registeredStudentCount"] == 1
+    assert other_unis["departments"][0]["students"][0]["name"] == "Neha Joshi"
+    assert other_unis["departments"][0]["students"][0]["college"] == "SGSITS Indore"
+
+    # Also shown in /campus with real registered student counts
+    campus_unis = client.get("/campus").json()["universities"]
+    assert next(u for u in campus_unis if u["name"] == "Other Schools")["studentCount"] == 1
+    assert next(u for u in campus_unis if u["name"] == "Other Universities")["studentCount"] == 1
+
+    # Once an official campus is approved/added, the student automatically moves out of Other Schools
+    fake_db["universities"].docs.append(
+        {
+            "id": 10,
+            "name": "Delhi Public School Indore",
+            "short": "DPSI",
+            "location": "Indore, Madhya Pradesh",
+            "type": "School",
+            "color": "iit",
+            "filterCategory": "School",
+            "description": "Official approved school campus",
+        }
+    )
+    uni_approved = client.get("/universities").json()
+    dps = next(u for u in uni_approved if u["name"] == "Delhi Public School Indore")
+    assert dps["registeredStudentCount"] == 1
+    other_schools_after = next(u for u in uni_approved if u["name"] == "Other Schools")
+    assert other_schools_after["registeredStudentCount"] == 0
 
     # Also searchable in Chat directory by campus/city/name
     chat_users = client.get("/chats/users?search=Indore").json()

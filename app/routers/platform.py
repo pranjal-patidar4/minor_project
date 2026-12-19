@@ -408,6 +408,74 @@ async def get_dashboard(
     }
 
 
+_OTHER_UNIVERSITIES_ID = 10001
+_OTHER_SCHOOLS_ID = 10002
+
+_OTHER_HUB_DEFINITIONS: list[dict[str, Any]] = [
+    {
+        "id": _OTHER_UNIVERSITIES_ID,
+        "name": "Other Universities",
+        "short": "OTHER",
+        "location": "Various Cities, India",
+        "type": "Other Universities",
+        "color": "davv",
+        "filterCategory": "Universities",
+        "description": "Registered college & university students whose campus is awaiting official listing.",
+        "memberEmails": [],
+        "isOtherHub": True,
+        "hubKind": "college",
+    },
+    {
+        "id": _OTHER_SCHOOLS_ID,
+        "name": "Other Schools",
+        "short": "SCHOOL",
+        "location": "Various Cities, India",
+        "type": "School",
+        "color": "iit",
+        "filterCategory": "School",
+        "description": "Registered school students whose school is awaiting official listing.",
+        "memberEmails": [],
+        "isOtherHub": True,
+        "hubKind": "school",
+    },
+]
+
+
+def _get_official_aliases(universities_raw: list[dict[str, Any]]) -> set[str]:
+    aliases: set[str] = set()
+    for uni in universities_raw:
+        name = str(uni.get("name", "")).strip().lower()
+        short = str(uni.get("short", "")).strip().lower()
+        if name:
+            aliases.add(name)
+        if short:
+            aliases.add(short)
+    return aliases
+
+
+def _is_school_student(student: dict[str, Any]) -> bool:
+    return str(student.get("institutionType") or "").strip().lower() == "school"
+
+
+def _match_students_for_hub(
+    hub: dict[str, Any],
+    students: list[dict[str, Any]],
+    official_aliases: set[str],
+) -> list[dict[str, Any]]:
+    hub_kind = hub.get("hubKind")
+    matched = []
+    for student in students:
+        college_norm = str(student.get("college", "")).strip().lower()
+        if college_norm in official_aliases:
+            continue
+        is_school = _is_school_student(student)
+        if hub_kind == "school" and is_school:
+            matched.append(student)
+        elif hub_kind == "college" and not is_school:
+            matched.append(student)
+    return matched
+
+
 def _count_registered_students_for_uni(
     uni: dict[str, Any], students: list[dict[str, Any]]
 ) -> int:
@@ -427,6 +495,7 @@ async def get_campus(db=Depends(get_database)) -> dict[str, Any]:
     universities_raw = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     all_students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(500)
+    official_aliases = _get_official_aliases(universities_raw)
 
     universities = []
     for uni in universities_raw:
@@ -435,6 +504,14 @@ async def get_campus(db=Depends(get_database)) -> dict[str, Any]:
         item["studentCount"] = reg_count
         item["registeredStudentCount"] = reg_count
         universities.append(item)
+
+    for hub_def in _OTHER_HUB_DEFINITIONS:
+        hub_students = _match_students_for_hub(hub_def, all_students, official_aliases)
+        reg_count = sum(1 for st in hub_students if st.get("userId"))
+        hub_item = dict(hub_def)
+        hub_item["studentCount"] = reg_count
+        hub_item["registeredStudentCount"] = reg_count
+        universities.append(hub_item)
 
     return {
         "universities": universities,
@@ -781,27 +858,36 @@ async def list_universities_with_students(
     current_user: UserResponse | None = Depends(get_optional_current_user),
     db=Depends(get_database),
 ) -> list[dict[str, Any]]:
-    universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
+    universities_raw = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(500)
     user_email = current_user.email if current_user else None
+    official_aliases = _get_official_aliases(universities_raw)
 
+    all_entries: list[dict[str, Any]] = [*universities_raw, *_OTHER_HUB_DEFINITIONS]
     enriched: list[dict[str, Any]] = []
-    for uni in universities:
+    for uni in all_entries:
         uni_name = str(uni.get("name", ""))
         uni_short = str(uni.get("short", ""))
-        aliases = {uni_name.strip().lower(), uni_short.strip().lower()}
+        is_other_hub = bool(uni.get("isOtherHub"))
         is_school = str(uni.get("type") or "").strip().lower() == "school"
         is_auto_created = bool(uni.get("autoCreated"))
 
-        matched_students = [
-            _serialize_student(student)
-            for student in students
-            if str(student.get("college", "")).strip().lower() in aliases
-        ]
+        if is_other_hub:
+            matched_students = [
+                _serialize_student(student)
+                for student in _match_students_for_hub(uni, students, official_aliases)
+            ]
+        else:
+            aliases = {uni_name.strip().lower(), uni_short.strip().lower()}
+            matched_students = [
+                _serialize_student(student)
+                for student in students
+                if str(student.get("college", "")).strip().lower() in aliases
+            ]
 
         if uni_name in _UNIVERSITY_DEFAULT_BRANCHES:
             default_branches = _UNIVERSITY_DEFAULT_BRANCHES[uni_name]
-        elif is_auto_created or is_school:
+        elif is_other_hub or is_auto_created or is_school:
             default_branches = []
         else:
             default_branches = ["Computer Science", "Information Technology", "Electronics & Communication"]

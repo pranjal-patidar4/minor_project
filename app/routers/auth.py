@@ -163,7 +163,12 @@ async def ensure_campus_for_student(
     city: str | None = None,
     state: str | None = None,
 ) -> dict | None:
-    """Ensure a student's college/school exists in `universities` and includes the student email."""
+    """Link the student email to an existing official campus if matched.
+
+    Never auto-creates a new campus document — official campuses must go through
+    the Global Admin approval request flow. Unmatched students are automatically
+    grouped under 'Other Universities' or 'Other Schools'.
+    """
     clean_college = " ".join(college.split())
     if not clean_college:
         return None
@@ -185,30 +190,7 @@ async def ensure_campus_for_student(
                 )
             return uni
 
-    next_id = max((int(u.get("id", 0)) for u in existing_unis), default=0) + 1
-    colors = ["acropolis", "davv", "iit", "iim"]
-    location_parts = [p.strip() for p in (city, state) if p and p.strip()]
-    location = ", ".join(location_parts) if location_parts else "India"
-    is_school = institution_type == "school"
-    org_type = "School" if is_school else "College / University"
-    new_uni = {
-        "id": next_id,
-        "name": clean_college,
-        "short": _make_short_code(clean_college),
-        "location": location,
-        "city": (city or "").strip() or None,
-        "state": (state or "").strip() or None,
-        "type": org_type,
-        "color": colors[(next_id - 1) % len(colors)],
-        "filterCategory": "School" if is_school else "Universities",
-        "studentCount": 0,
-        "description": f"Student {org_type.lower()} hub for {clean_college} ({location}).",
-        "memberEmails": [user_email] if user_email else [],
-        "autoCreated": True,
-    }
-    await universities.insert_one(new_uni)
-    new_uni.pop("_id", None)
-    return new_uni
+    return None
 
 
 @router.patch(

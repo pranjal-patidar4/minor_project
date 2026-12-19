@@ -122,6 +122,7 @@ export type University = {
   filterCategory?: string;
   studentCount?: number;
   registeredStudentCount?: number;
+  isOtherHub?: boolean;
 };
 
 export type Student = {
