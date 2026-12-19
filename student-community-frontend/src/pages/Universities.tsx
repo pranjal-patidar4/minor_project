@@ -6,7 +6,6 @@ import {
   canManageTarget,
   createAnnouncement,
   createFile,
-  createStudentProfile,
   fetchAnnouncementsPage,
   fetchFiles,
   fetchUniversitiesWithStudents,
@@ -35,6 +34,7 @@ type UniversitiesProps = {
   onCommunities: () => void;
   onChat: () => void;
   onProfile: () => void;
+  onEditMyProfile?: () => void;
   currentUser?: AuthUser | null;
   isGuest?: boolean;
   onUserUpdated?: (user: AuthUser) => void;
@@ -50,6 +50,7 @@ function Universities({
   onCommunities,
   onChat,
   onProfile,
+  onEditMyProfile,
   currentUser,
   isGuest = false,
   onUserUpdated,
@@ -67,13 +68,8 @@ function Universities({
   const [searchStudent, setSearchStudent] = useState("");
 
   const [activeForm, setActiveForm] = useState<
-    "none" | "student" | "announcement" | "file" | "admins"
+    "none" | "announcement" | "file" | "admins"
   >("none");
-  const [studentName, setStudentName] = useState("");
-  const [departmentName, setDepartmentName] = useState("Computer Science");
-  const [studentYear, setStudentYear] = useState("1st Year");
-  const [skillsInput, setSkillsInput] = useState("Python, React");
-  const [aboutInput, setAboutInput] = useState("");
 
   const [annTitle, setAnnTitle] = useState("");
   const [annTag, setAnnTag] = useState("College Notice");
@@ -87,20 +83,6 @@ function Universities({
 
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
-
-  const refreshUniversities = () => {
-    fetchUniversitiesWithStudents()
-      .then((data) => {
-        setUniversities(data);
-        if (data.length > 0) {
-          setSelectedUniId((prev) =>
-            data.some((uni) => uni.id === prev) ? prev : data[0].id
-          );
-        }
-      })
-      .catch(() => setUniversities([]))
-      .finally(() => setLoading(false));
-  };
 
   useEffect(() => {
     let active = true;
@@ -179,45 +161,6 @@ function Universities({
         };
       });
   }, [selectedUniversity, selectedDepartment, selectedYear, searchStudent]);
-
-  const handleAddStudent = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!selectedUniversity || !studentName.trim()) return;
-
-    setSubmitting(true);
-    setNotice(null);
-    try {
-      const skills = skillsInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      await createStudentProfile({
-        name: studentName.trim(),
-        college: selectedUniversity.name,
-        department: departmentName.trim() || "Computer Science",
-        year: studentYear,
-        skills,
-        about: aboutInput.trim() || undefined,
-      });
-
-      setStudentName("");
-      setAboutInput("");
-      setActiveForm("none");
-      setNotice({
-        type: "success",
-        text: `Student added under ${selectedUniversity.name} → ${departmentName}!`,
-      });
-      refreshUniversities();
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "Could not add student.",
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleCollegeAnnouncement = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -507,13 +450,20 @@ function Universities({
                 <button
                   type="button"
                   className="wp-primary-btn"
-                  onClick={() =>
-                    setActiveForm((prev) => (prev === "student" ? "none" : "student"))
-                  }
+                  onClick={() => {
+                    if (isGuest || !currentUser) {
+                      setNotice({
+                        type: "error",
+                        text: "Please sign up or log in first to create your verified student profile.",
+                      });
+                      return;
+                    }
+                    onEditMyProfile?.();
+                  }}
                 >
-                  {activeForm === "student"
-                    ? "Close Form"
-                    : `+ Add Student to ${selectedUniversity.short}`}
+                  {currentUser?.profileCompleted
+                    ? "✎ Edit My Profile"
+                    : "+ Complete My Profile"}
                 </button>
               </>
             )}
@@ -551,7 +501,7 @@ function Universities({
                   <span>{uni.totalBranches} Branches</span>
                   <span>{uni.years.length} Years</span>
                   <strong style={{ color: "var(--sc-accent-text)" }}>
-                    {uni.totalStudentsInDirectory} Students
+                    {uni.registeredStudentCount ?? uni.studentCount ?? 0} Registered
                   </strong>
                 </div>
               </article>
@@ -715,93 +665,6 @@ function Universities({
           </form>
         )}
 
-        {activeForm === "student" && selectedUniversity && (
-          <form className="wp-form-card" onSubmit={handleAddStudent}>
-            <h3 style={{ marginTop: 0, color: "var(--sc-text)" }}>
-              Add Student to {selectedUniversity.name}
-            </h3>
-            <div className="wp-form-grid">
-              <div>
-                <label className="wp-label" htmlFor="uni-stu-name">
-                  Student Name
-                </label>
-                <input
-                  id="uni-stu-name"
-                  className="wp-input"
-                  value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
-                  placeholder="e.g. Aditya Verma"
-                  required
-                />
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="uni-stu-dept">
-                  Department / Branch
-                </label>
-                <input
-                  id="uni-stu-dept"
-                  className="wp-input"
-                  list="uni-dept-suggestions"
-                  value={departmentName}
-                  onChange={(e) => setDepartmentName(e.target.value)}
-                  placeholder="e.g. Computer Science"
-                  required
-                />
-                <datalist id="uni-dept-suggestions">
-                  {selectedUniversity.departments.map((d) => (
-                    <option value={d.name} key={d.name} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="uni-stu-year">
-                  Academic Year
-                </label>
-                <select
-                  id="uni-stu-year"
-                  className="wp-select"
-                  value={studentYear}
-                  onChange={(e) => setStudentYear(e.target.value)}
-                >
-                  <option>1st Year</option>
-                  <option>2nd Year</option>
-                  <option>3rd Year</option>
-                  <option>4th Year</option>
-                </select>
-              </div>
-              <div>
-                <label className="wp-label" htmlFor="uni-stu-skills">
-                  Skills (comma separated)
-                </label>
-                <input
-                  id="uni-stu-skills"
-                  className="wp-input"
-                  value={skillsInput}
-                  onChange={(e) => setSkillsInput(e.target.value)}
-                  placeholder="Python, React, MongoDB"
-                />
-              </div>
-            </div>
-
-            <div style={{ marginBottom: "14px" }}>
-              <label className="wp-label" htmlFor="uni-stu-about">
-                About (optional)
-              </label>
-              <input
-                id="uni-stu-about"
-                className="wp-input"
-                value={aboutInput}
-                onChange={(e) => setAboutInput(e.target.value)}
-                placeholder="Short student intro..."
-              />
-            </div>
-
-            <button type="submit" className="wp-primary-btn" disabled={submitting}>
-              {submitting ? "Saving to MongoDB..." : "Save Student Profile"}
-            </button>
-          </form>
-        )}
-
         {loading && !selectedUniversity ? (
           <div className="wp-card">
             <h3>Loading universities from MongoDB...</h3>
@@ -830,13 +693,16 @@ function Universities({
                     className="wp-badge"
                     style={{ background: "rgba(255,255,255,0.2)", color: "#fff" }}
                   >
-                    {selectedUniversity.years.length} Years (1st–4th)
+                    {selectedUniversity.years.length} Classes / Years
                   </span>
                   <span
                     className="wp-badge"
                     style={{ background: "rgba(255,255,255,0.2)", color: "#fff" }}
                   >
-                    {selectedUniversity.totalStudentsInDirectory} Directory Students
+                    {selectedUniversity.registeredStudentCount ?? selectedUniversity.studentCount ?? 0} Registered Student
+                    {(selectedUniversity.registeredStudentCount ?? selectedUniversity.studentCount ?? 0) === 1
+                      ? ""
+                      : "s"}
                   </span>
                 </div>
               </section>
@@ -1088,9 +954,25 @@ function Universities({
                                 }}
                               >
                                 {student.name}
+                                {student.isRegistered && (
+                                  <span
+                                    title="Registered Student Account"
+                                    style={{
+                                      marginLeft: "6px",
+                                      fontSize: "11px",
+                                      fontWeight: 700,
+                                      color: "var(--sc-accent-text)",
+                                    }}
+                                  >
+                                    ✓
+                                  </span>
+                                )}
                               </strong>
                               <small style={{ color: "var(--sc-text-muted)", fontSize: "12px" }}>
-                                {student.year} · {student.skills.slice(0, 3).join(", ")}
+                                {student.year}
+                                {student.city ? ` · ${student.city}` : ""}
+                                {" · "}
+                                {student.skills.slice(0, 3).join(", ")}
                               </small>
                             </div>
                             <span style={{ color: "var(--sc-accent)", fontWeight: 700 }}>

@@ -457,7 +457,7 @@ function CampusExplorer({
           </div>
 
           <div className="campus-filter-row">
-            {["All", "Universities", "Technology", "Management"].map((filter) => (
+            {["All", "Universities", "Technology", "Management", "School"].map((filter) => (
               <button
                 type="button"
                 key={filter}
@@ -476,7 +476,16 @@ function CampusExplorer({
             {filteredUniversities
               .filter((university) => {
                 if (activeFilter === "All" || activeFilter === "Universities") {
-                  return true;
+                  return activeFilter === "All"
+                    ? true
+                    : university.filterCategory !== "School" &&
+                        university.type !== "School";
+                }
+                if (activeFilter === "School") {
+                  return (
+                    university.filterCategory === "School" ||
+                    university.type === "School"
+                  );
                 }
                 if (activeFilter === "Technology") {
                   return (
@@ -522,9 +531,11 @@ function CampusExplorer({
                     <div className="university-card-footer">
                       <span className="university-status">
                         <i />
-                        {university.studentCount
-                          ? `${university.studentCount.toLocaleString()} students`
-                          : "Campus listing"}
+                        {`${university.registeredStudentCount ?? university.studentCount ?? 0} registered student${
+                          (university.registeredStudentCount ?? university.studentCount ?? 0) === 1
+                            ? ""
+                            : "s"
+                        }`}
                       </span>
                       <button
                         type="button"

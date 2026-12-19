@@ -51,10 +51,15 @@ function StudentDetail({
               <div className="student-detail-tags">
                 <span>{student.college}</span>
                 <span>{student.year}</span>
+                {(student.city || student.state) && (
+                  <span>{[student.city, student.state].filter(Boolean).join(", ")}</span>
+                )}
               </div>
             </div>
           </div>
-          <span className="student-detail-status">Student</span>
+          <span className="student-detail-status">
+            {student.isRegistered ? "✓ Registered" : "Student"}
+          </span>
         </section>
 
         <div className="student-detail-grid">
@@ -69,15 +74,21 @@ function StudentDetail({
           <section className="student-detail-card">
             <h2>Education</h2>
             <div className="student-detail-info">
-              <span>College</span>
+              <span>{student.institutionType === "school" ? "School" : "College / Campus"}</span>
               <strong>{student.college}</strong>
             </div>
+            {(student.city || student.state) && (
+              <div className="student-detail-info">
+                <span>Location</span>
+                <strong>{[student.city, student.state].filter(Boolean).join(", ")}</strong>
+              </div>
+            )}
             <div className="student-detail-info">
-              <span>Department</span>
+              <span>{student.institutionType === "school" ? "Stream / Section" : "Course / Department"}</span>
               <strong>{student.department}</strong>
             </div>
             <div className="student-detail-info">
-              <span>Academic Year</span>
+              <span>{student.institutionType === "school" ? "Class" : "Academic Year"}</span>
               <strong>{student.year}</strong>
             </div>
           </section>

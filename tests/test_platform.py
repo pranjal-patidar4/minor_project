@@ -328,11 +328,27 @@ def test_create_student_and_universities_breakdown(client, fake_db) -> None:
         }
     )
 
+    # Anonymous student profile creation is now blocked
+    anon = client.post(
+        "/students",
+        json={
+            "name": "Ghost User",
+            "college": "Acropolis Institute",
+            "department": "Computer Science",
+            "year": "2nd Year",
+        },
+    )
+    assert anon.status_code == 401
+
+    headers = _auth_headers(client)
     created = client.post(
         "/students",
+        headers=headers,
         json={
             "name": "Sneha Tiwari",
             "college": "Acropolis Institute",
+            "city": "Indore",
+            "state": "Madhya Pradesh",
             "department": "Computer Science",
             "year": "2nd Year",
             "skills": ["Python", "MongoDB"],
@@ -340,16 +356,106 @@ def test_create_student_and_universities_breakdown(client, fake_db) -> None:
     )
     assert created.status_code == 201
     assert created.json()["name"] == "Sneha Tiwari"
+    assert created.json()["isRegistered"] is True
+
+    # Regular account cannot create a second student profile
+    duplicate = client.post(
+        "/students",
+        headers=headers,
+        json={
+            "name": "Fake Second Profile",
+            "college": "Acropolis Institute",
+            "department": "IT",
+            "year": "1st Year",
+        },
+    )
+    assert duplicate.status_code == 409
 
     universities = client.get("/universities")
     assert universities.status_code == 200
     uni = universities.json()[0]
     assert uni["totalStudentsInDirectory"] == 1
+    assert uni["registeredStudentCount"] == 1
+    assert uni["studentCount"] == 1
     assert uni["totalBranches"] >= 4
     assert uni["yearCounts"]["2nd Year"] == 1
     cs_dept = next(d for d in uni["departments"] if d["name"] == "Computer Science")
     assert cs_dept["studentCount"] == 1
     assert cs_dept["students"][0]["name"] == "Sneha Tiwari"
+    assert cs_dept["students"][0]["isRegistered"] is True
+
+    # Legacy unregistered profile stays visible in directory, but is NOT counted in registered student count
+    fake_db["students"].docs.append(
+        {
+            "id": 999,
+            "name": "Legacy Demo Student",
+            "initials": "LD",
+            "college": "Acropolis Institute",
+            "department": "Computer Science",
+            "year": "3rd Year",
+            "skills": ["Java"],
+        }
+    )
+    campus_data = client.get("/campus").json()
+    acropolis_campus = next(u for u in campus_data["universities"] if u["id"] == 1)
+    assert acropolis_campus["studentCount"] == 1
+    assert acropolis_campus["registeredStudentCount"] == 1
+
+    uni_after = client.get("/universities").json()[0]
+    assert uni_after["registeredStudentCount"] == 1
+    assert uni_after["studentCount"] == 1
+    assert uni_after["totalStudentsInDirectory"] == 2
+
+
+def test_post_registration_school_student_auto_creates_profile_and_campus(client) -> None:
+    reg = client.post(
+        "/auth/register",
+        json={
+            "username": "rohan_school",
+            "email": "rohan.school@example.com",
+            "password": "StrongPass123!",
+            "full_name": "Rohan Verma",
+        },
+    )
+    assert reg.status_code == 201
+    assert reg.json()["user"]["profileCompleted"] is False
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    updated = client.patch(
+        "/auth/me",
+        headers=headers,
+        json={
+            "institutionType": "school",
+            "college": "Delhi Public School Indore",
+            "city": "Indore",
+            "state": "Madhya Pradesh",
+            "department": "Science (PCM)",
+            "year": "Class 12",
+            "skills": ["Physics", "Robotics"],
+        },
+    )
+    assert updated.status_code == 200
+    user_data = updated.json()
+    assert user_data["profileCompleted"] is True
+    assert user_data["institutionType"] == "school"
+    assert user_data["city"] == "Indore"
+    assert user_data["state"] == "Madhya Pradesh"
+
+    # Auto-created school campus appears in /universities with the student's default profile
+    universities = client.get("/universities").json()
+    dps = next(u for u in universities if u["name"] == "Delhi Public School Indore")
+    assert dps["type"] == "School"
+    assert dps["filterCategory"] == "School"
+    assert dps["location"] == "Indore, Madhya Pradesh"
+    assert dps["totalStudentsInDirectory"] == 1
+    assert dps["departments"][0]["name"] == "Science (PCM)"
+    assert dps["departments"][0]["students"][0]["name"] == "Rohan Verma"
+    assert dps["departments"][0]["students"][0]["isRegistered"] is True
+    assert dps["yearCounts"]["Class 12"] == 1
+
+    # Also searchable in Chat directory by campus/city/name
+    chat_users = client.get("/chats/users?search=Indore").json()
+    assert any(u["email"] == "rohan.school@example.com" for u in chat_users)
 
 
 def test_two_user_direct_chat_flow(client) -> None:
@@ -484,6 +590,7 @@ def test_dashboard_matches_communities_chats_files_and_announcements(client, fak
     # Files, students & announcements
     client.post(
         "/students",
+        headers=headers,
         json={"name": "Riya", "college": "Acropolis Institute", "department": "CS", "year": "2nd Year", "skills": ["Python"]},
     )
     assert client.post(

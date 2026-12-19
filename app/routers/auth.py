@@ -142,6 +142,75 @@ async def get_me(
     return current_user
 
 
+def _make_initials(name: str) -> str:
+    parts = [part[0].upper() for part in name.split() if part]
+    return ("".join(parts[:2]) or "ST")
+
+
+def _make_short_code(name: str) -> str:
+    words = [w for w in name.split() if w]
+    if len(words) == 1:
+        return words[0][:6].upper()
+    return "".join(w[0].upper() for w in words[:6]) or "CP"
+
+
+async def ensure_campus_for_student(
+    db,
+    *,
+    college: str,
+    user_email: str,
+    institution_type: str = "college",
+    city: str | None = None,
+    state: str | None = None,
+) -> dict | None:
+    """Ensure a student's college/school exists in `universities` and includes the student email."""
+    clean_college = " ".join(college.split())
+    if not clean_college:
+        return None
+
+    universities = db["universities"]
+    existing_unis = await universities.find({}, {"_id": 0}).sort("id", 1).to_list(200)
+    target_norm = clean_college.lower()
+
+    for uni in existing_unis:
+        name_norm = " ".join(str(uni.get("name") or "").split()).lower()
+        short_norm = " ".join(str(uni.get("short") or "").split()).lower()
+        if target_norm in (name_norm, short_norm):
+            member_emails = list(uni.get("memberEmails") or [])
+            if user_email and user_email not in member_emails:
+                member_emails.append(user_email)
+                await universities.update_one(
+                    {"id": uni["id"]},
+                    {"$set": {"memberEmails": member_emails}},
+                )
+            return uni
+
+    next_id = max((int(u.get("id", 0)) for u in existing_unis), default=0) + 1
+    colors = ["acropolis", "davv", "iit", "iim"]
+    location_parts = [p.strip() for p in (city, state) if p and p.strip()]
+    location = ", ".join(location_parts) if location_parts else "India"
+    is_school = institution_type == "school"
+    org_type = "School" if is_school else "College / University"
+    new_uni = {
+        "id": next_id,
+        "name": clean_college,
+        "short": _make_short_code(clean_college),
+        "location": location,
+        "city": (city or "").strip() or None,
+        "state": (state or "").strip() or None,
+        "type": org_type,
+        "color": colors[(next_id - 1) % len(colors)],
+        "filterCategory": "School" if is_school else "Universities",
+        "studentCount": 0,
+        "description": f"Student {org_type.lower()} hub for {clean_college} ({location}).",
+        "memberEmails": [user_email] if user_email else [],
+        "autoCreated": True,
+    }
+    await universities.insert_one(new_uni)
+    new_uni.pop("_id", None)
+    return new_uni
+
+
 @router.patch(
     "/me",
     response_model=UserResponse,
@@ -153,22 +222,60 @@ async def update_me(
     current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> UserResponse:
+    existing_doc = await db["users"].find_one({"_id": ObjectId(current_user.id)})
+    fields_set = payload.model_fields_set
+
+    def _clean(val: str | None) -> str | None:
+        if val is None:
+            return None
+        cleaned = val.strip()
+        return cleaned or None
+
+    full_name = _clean(payload.full_name) if "full_name" in fields_set else existing_doc.get("full_name")
+    institution_type = (
+        payload.institutionType
+        if "institutionType" in fields_set and payload.institutionType
+        else existing_doc.get("institutionType") or "college"
+    )
+    college = _clean(payload.college) if "college" in fields_set else existing_doc.get("college")
+    city = _clean(payload.city) if "city" in fields_set else existing_doc.get("city")
+    state = _clean(payload.state) if "state" in fields_set else existing_doc.get("state")
+    department = _clean(payload.department) if "department" in fields_set else existing_doc.get("department")
+    year = _clean(payload.year) if "year" in fields_set else existing_doc.get("year")
+    bio = _clean(payload.bio) if "bio" in fields_set else existing_doc.get("bio")
+
+    if "skills" in fields_set and payload.skills is not None:
+        cleaned_skills = [s.strip() for s in payload.skills if s.strip()]
+    else:
+        cleaned_skills = list(existing_doc.get("skills") or [])
+
+    profile_completed = bool(college and department)
+
     updates = {
-        "full_name": payload.full_name.strip() if payload.full_name else None,
-        "college": payload.college.strip() if payload.college else None,
-        "department": payload.department.strip() if payload.department else None,
-        "year": payload.year.strip() if payload.year else None,
-        "bio": payload.bio.strip() if payload.bio else None,
+        "full_name": full_name,
+        "institutionType": institution_type,
+        "college": college,
+        "city": city,
+        "state": state,
+        "department": department,
+        "year": year,
+        "skills": cleaned_skills,
+        "bio": bio,
+        "profileCompleted": profile_completed,
         "updated_at": datetime.now(timezone.utc),
     }
     await db["users"].update_one({"_id": ObjectId(current_user.id)}, {"$set": updates})
     updated_doc = await db["users"].find_one({"_id": ObjectId(current_user.id)})
 
-    # Keep Student Directory in sync when a logged-in user saves college & department
-    if updates["college"] and updates["department"]:
+    # Keep the user's single default Student Profile and Campus in sync
+    if college and department:
         students = db["students"]
-        display_name = updates["full_name"] or current_user.username
-        initials = "".join(part[0].upper() for part in display_name.split()[:2] if part) or "ST"
+        display_name = full_name or current_user.username
+        initials = _make_initials(display_name)
+        default_year = "Class 10" if institution_type == "school" else "1st Year"
+        resolved_year = year or default_year
+        resolved_skills = cleaned_skills or ["Student"]
+
         existing_student = await students.find_one({"userId": current_user.id})
         if existing_student is not None:
             await students.update_one(
@@ -177,10 +284,15 @@ async def update_me(
                     "$set": {
                         "name": display_name,
                         "initials": initials,
-                        "college": updates["college"],
-                        "department": updates["department"],
-                        "year": updates["year"] or existing_student.get("year", "1st Year"),
-                        "about": updates["bio"] or existing_student.get("about"),
+                        "email": current_user.email,
+                        "institutionType": institution_type,
+                        "college": college,
+                        "city": city,
+                        "state": state,
+                        "department": department,
+                        "year": resolved_year,
+                        "skills": cleaned_skills or existing_student.get("skills") or ["Student"],
+                        "about": bio or existing_student.get("about") or "Campus community member.",
                     }
                 },
             )
@@ -191,16 +303,30 @@ async def update_me(
                 {
                     "id": next_id,
                     "userId": current_user.id,
+                    "email": current_user.email,
                     "name": display_name,
                     "initials": initials,
-                    "college": updates["college"],
-                    "department": updates["department"],
-                    "year": updates["year"] or "1st Year",
-                    "skills": ["Student"],
-                    "about": updates["bio"] or "Campus community member.",
+                    "institutionType": institution_type,
+                    "college": college,
+                    "city": city,
+                    "state": state,
+                    "department": department,
+                    "year": resolved_year,
+                    "skills": resolved_skills,
+                    "about": bio or "Campus community member.",
                     "projects": [],
                     "achievements": [],
+                    "createdBy": current_user.username,
                 }
             )
+
+        await ensure_campus_for_student(
+            db,
+            college=college,
+            user_email=current_user.email,
+            institution_type=institution_type,
+            city=city,
+            state=state,
+        )
 
     return UserResponse.from_mongo(updated_doc)

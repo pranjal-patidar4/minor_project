@@ -35,7 +35,7 @@ function Signup({
   onAuthSuccess,
 }: {
   onLogin: () => void;
-  onAuthSuccess: (token: string, user: AuthUser) => void;
+  onAuthSuccess: (token: string, user: AuthUser, isNewSignup?: boolean) => void;
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -91,7 +91,7 @@ function Signup({
           onRetry: () => setLoadingLabel("Waking up server, retrying..."),
         }
       );
-      onAuthSuccess(response.access_token, response.user);
+      onAuthSuccess(response.access_token, response.user, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create account.");
     } finally {

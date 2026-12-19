@@ -35,10 +35,15 @@ export type AuthUser = {
   username: string;
   email: string;
   full_name?: string | null;
+  institutionType?: "college" | "school" | string | null;
   college?: string | null;
+  city?: string | null;
+  state?: string | null;
   department?: string | null;
   year?: string | null;
+  skills?: string[];
   bio?: string | null;
+  profileCompleted?: boolean;
   role: "member" | "admin";
   adminColleges?: string[];
   adminCommunities?: string[];
@@ -116,13 +121,20 @@ export type University = {
   description: string;
   filterCategory?: string;
   studentCount?: number;
+  registeredStudentCount?: number;
 };
 
 export type Student = {
   id: number;
+  userId?: string | null;
+  email?: string | null;
+  isRegistered?: boolean;
+  institutionType?: "college" | "school" | string | null;
   name: string;
   initials: string;
   college: string;
+  city?: string | null;
+  state?: string | null;
   department: string;
   year: string;
   skills: string[];
@@ -204,6 +216,10 @@ export type ChatMember = {
   initials: string;
   college: string;
   department: string;
+  city?: string;
+  state?: string;
+  year?: string;
+  institutionType?: string;
 };
 
 export type Conversation = {
@@ -235,6 +251,7 @@ export type UniversityDetail = University & {
   totalBranches: number;
   years: string[];
   yearCounts: Record<string, number>;
+  registeredStudentCount?: number;
   totalStudentsInDirectory: number;
   departments: UniversityDepartment[];
   students: Student[];
@@ -742,9 +759,13 @@ export type AdminOverview = {
 
 export async function updateCurrentUser(payload: {
   full_name?: string;
+  institutionType?: "college" | "school";
   college?: string;
+  city?: string;
+  state?: string;
   department?: string;
   year?: string;
+  skills?: string[];
   bio?: string;
 }): Promise<AuthUser> {
   return apiFetch<AuthUser>("/auth/me", {

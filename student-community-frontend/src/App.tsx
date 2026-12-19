@@ -14,6 +14,7 @@ import AdminPanel from "./pages/AdminPanel";
 import Settings from "./pages/Settings";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
+import CompleteProfile from "./pages/CompleteProfile";
 import {
   fetchCurrentUser,
   getStoredLoginTime,
@@ -40,6 +41,7 @@ type Page =
   | "settings"
   | "ai-assistant"
   | "profile"
+  | "complete-profile"
   | "student-detail";
 
 function App() {
@@ -51,6 +53,7 @@ function App() {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [studentBackPage, setStudentBackPage] = useState<"profile" | "universities">("profile");
   const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(null);
+  const [isOnboardingProfile, setIsOnboardingProfile] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
 
   const handleThemeChange = (nextTheme: ThemeMode) => {
@@ -101,12 +104,18 @@ function App() {
     };
   }, []);
 
-  const handleAuthSuccess = (token: string, user: AuthUser) => {
+  const handleAuthSuccess = (token: string, user: AuthUser, isNewSignup = false) => {
     setStoredToken(token);
     setStoredLoginTime(new Date().toISOString());
     setCurrentUser(user);
     setIsGuest(false);
-    setCurrentPage("dashboard");
+    if (isNewSignup) {
+      setIsOnboardingProfile(true);
+      setCurrentPage("complete-profile");
+    } else {
+      setIsOnboardingProfile(false);
+      setCurrentPage("dashboard");
+    }
   };
 
   const handleLogout = () => {
@@ -114,9 +123,51 @@ function App() {
     setStoredLoginTime(null);
     setCurrentUser(null);
     setIsGuest(false);
+    setIsOnboardingProfile(false);
     setSelectedStudent(null);
     setCurrentPage("login");
   };
+
+  if (currentPage === "complete-profile") {
+    return (
+      <CompleteProfile
+        currentUser={currentUser}
+        isOnboarding={isOnboardingProfile}
+        onCompleted={(updatedUser) => {
+          setCurrentUser(updatedUser);
+          if (isOnboardingProfile) {
+            setIsOnboardingProfile(false);
+            setCurrentPage("dashboard");
+          }
+        }}
+        onSkip={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("dashboard");
+        }}
+        onLogout={handleLogout}
+        onDashboard={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("dashboard");
+        }}
+        onCampus={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("campus");
+        }}
+        onCommunities={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("communities");
+        }}
+        onChat={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("chat");
+        }}
+        onProfile={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("profile");
+        }}
+      />
+    );
+  }
 
   // Keep the directory mounted so its search and filters are preserved.
   if (currentPage === "profile" || currentPage === "student-detail") {
@@ -124,6 +175,12 @@ function App() {
       <>
         <StudentProfile
           isVisible={currentPage === "profile"}
+          currentUser={currentUser}
+          isGuest={isGuest}
+          onEditMyProfile={() => {
+            setIsOnboardingProfile(false);
+            setCurrentPage("complete-profile");
+          }}
           onViewStudent={(student) => {
             setSelectedStudent(student);
             setStudentBackPage("profile");
@@ -208,6 +265,10 @@ function App() {
         onCommunities={() => setCurrentPage("communities")}
         onChat={() => setCurrentPage("chat")}
         onProfile={() => setCurrentPage("profile")}
+        onEditMyProfile={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("complete-profile");
+        }}
         currentUser={currentUser}
         isGuest={isGuest}
         onUserUpdated={setCurrentUser}
@@ -315,6 +376,11 @@ function App() {
         isGuest={isGuest}
         theme={theme}
         onThemeChange={handleThemeChange}
+        onUserUpdated={setCurrentUser}
+        onEditMyProfile={() => {
+          setIsOnboardingProfile(false);
+          setCurrentPage("complete-profile");
+        }}
       />
     );
   }

@@ -64,9 +64,13 @@ class UpdateProfileRequest(BaseModel):
     """Payload for updating the current user's profile settings."""
 
     full_name: str | None = Field(default=None, max_length=100)
+    institutionType: Literal["college", "school"] | None = None
     college: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=80)
+    state: str | None = Field(default=None, max_length=80)
     department: str | None = Field(default=None, max_length=120)
     year: str | None = Field(default=None, max_length=40)
+    skills: list[str] | None = None
     bio: str | None = Field(default=None, max_length=500)
 
 
@@ -77,10 +81,15 @@ class UserResponse(BaseModel):
     username: str
     email: EmailStr
     full_name: str | None = None
+    institutionType: str | None = None
     college: str | None = None
+    city: str | None = None
+    state: str | None = None
     department: str | None = None
     year: str | None = None
+    skills: list[str] = Field(default_factory=list)
     bio: str | None = None
+    profileCompleted: bool = False
     role: UserRole = "member"
     adminColleges: list[str] = Field(default_factory=list)
     adminCommunities: list[str] = Field(default_factory=list)
@@ -94,15 +103,25 @@ class UserResponse(BaseModel):
         resolved_role: UserRole = (
             "admin" if email in SUPER_ADMIN_EMAILS else doc.get("role", "member")
         )
+        college = doc.get("college")
+        department = doc.get("department")
+        profile_completed = bool(
+            doc.get("profileCompleted") or (college and department)
+        )
         return cls(
             id=str(doc["_id"]),
             username=doc["username"],
             email=doc["email"],
             full_name=doc.get("full_name"),
-            college=doc.get("college"),
-            department=doc.get("department"),
+            institutionType=doc.get("institutionType"),
+            college=college,
+            city=doc.get("city"),
+            state=doc.get("state"),
+            department=department,
             year=doc.get("year"),
+            skills=list(doc.get("skills") or []),
             bio=doc.get("bio"),
+            profileCompleted=profile_completed,
             role=resolved_role,
             adminColleges=list(doc.get("adminColleges") or []),
             adminCommunities=list(doc.get("adminCommunities") or []),

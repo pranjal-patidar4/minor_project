@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.core.database import get_database
 from app.core.security import get_current_user, get_optional_current_user, hash_password
+from app.routers.auth import ensure_campus_for_student
 from app.schemas.auth import SUPER_ADMIN_EMAILS, UserResponse
 from app.schemas.platform import (
     AddGroupMembersRequest,
@@ -407,15 +408,38 @@ async def get_dashboard(
     }
 
 
+def _count_registered_students_for_uni(
+    uni: dict[str, Any], students: list[dict[str, Any]]
+) -> int:
+    uni_name = str(uni.get("name", "")).strip().lower()
+    uni_short = str(uni.get("short", "")).strip().lower()
+    aliases = {a for a in (uni_name, uni_short) if a}
+    return sum(
+        1
+        for student in students
+        if student.get("userId")
+        and str(student.get("college", "")).strip().lower() in aliases
+    )
+
+
 @router.get("/campus", summary="Get campus explorer directory data")
 async def get_campus(db=Depends(get_database)) -> dict[str, Any]:
-    universities = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
+    universities_raw = await db["universities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
     communities = await db["communities"].find({}, {"_id": 0}).sort("id", 1).to_list(100)
-    students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(3)
+    all_students = await db["students"].find({}, {"_id": 0}).sort("id", 1).to_list(500)
+
+    universities = []
+    for uni in universities_raw:
+        reg_count = _count_registered_students_for_uni(uni, all_students)
+        item = dict(uni)
+        item["studentCount"] = reg_count
+        item["registeredStudentCount"] = reg_count
+        universities.append(item)
+
     return {
         "universities": universities,
         "communities": communities,
-        "students": students,
+        "students": [_serialize_student(s) for s in all_students[:3]],
     }
 
 
@@ -598,6 +622,13 @@ async def add_discussion_reply(
     return _serialize_community(updated, current_user.email)
 
 
+def _serialize_student(doc: dict[str, Any]) -> dict[str, Any]:
+    item = dict(doc)
+    item.pop("_id", None)
+    item["isRegistered"] = bool(item.get("userId"))
+    return item
+
+
 @router.get("/students", summary="List student profiles")
 async def list_students(
     search: str = Query(default=""),
@@ -620,41 +651,90 @@ async def list_students(
         if term:
             name_match = term in str(doc.get("name", "")).lower()
             skill_match = any(term in str(skill).lower() for skill in (doc.get("skills") or []))
-            if not (name_match or skill_match):
+            city_match = term in str(doc.get("city", "")).lower()
+            state_match = term in str(doc.get("state", "")).lower()
+            college_match = term in str(doc.get("college", "")).lower()
+            if not (name_match or skill_match or city_match or state_match or college_match):
                 continue
-        results.append(doc)
+        results.append(_serialize_student(doc))
     return results
 
 
-@router.post("/students", status_code=status.HTTP_201_CREATED, summary="Create a new student profile")
+@router.post("/students", status_code=status.HTTP_201_CREATED, summary="Create a student profile (1 per registered account)")
 async def create_student(
     payload: CreateStudentRequest,
-    current_user: UserResponse | None = Depends(get_optional_current_user),
+    current_user: UserResponse = Depends(get_current_user),
     db=Depends(get_database),
 ) -> dict[str, Any]:
     students = db["students"]
+
+    # Enforce 1 account = 1 student profile for regular registered members.
+    existing_own = await students.find_one({"userId": current_user.id})
+    if existing_own is not None and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have a student profile. Please update it from Edit My Profile.",
+        )
+
     existing = await students.find({}, {"_id": 0}).sort("id", 1).to_list(500)
     next_id = max((int(s.get("id", 0)) for s in existing), default=0) + 1
 
     cleaned_skills = [skill.strip() for skill in payload.skills if skill.strip()]
     cleaned_achievements = [item.strip() for item in payload.achievements if item.strip()]
+    city = (payload.city or "").strip() or None
+    state = (payload.state or "").strip() or None
+    attach_owner = existing_own is None
+
     doc = {
         "id": next_id,
+        "userId": current_user.id if attach_owner else None,
+        "email": current_user.email if attach_owner else None,
         "name": payload.name.strip(),
         "initials": _initials(payload.name),
+        "institutionType": payload.institutionType,
         "college": payload.college.strip(),
+        "city": city,
+        "state": state,
         "department": payload.department.strip(),
         "year": payload.year.strip(),
         "skills": cleaned_skills or ["Student"],
-        "about": (payload.about or "").strip() or None,
+        "about": (payload.about or "").strip() or "Campus community member.",
         "github": (payload.github or "").strip() or None,
         "projects": [project.model_dump() for project in payload.projects],
         "achievements": cleaned_achievements,
-        "createdBy": current_user.username if current_user else "campus",
+        "createdBy": current_user.username,
     }
     await students.insert_one(doc)
     doc.pop("_id", None)
-    return doc
+
+    if attach_owner:
+        await db["users"].update_one(
+            {"_id": ObjectId(current_user.id)},
+            {
+                "$set": {
+                    "institutionType": payload.institutionType,
+                    "college": payload.college.strip(),
+                    "city": city,
+                    "state": state,
+                    "department": payload.department.strip(),
+                    "year": payload.year.strip(),
+                    "skills": cleaned_skills or ["Student"],
+                    "bio": (payload.about or "").strip() or current_user.bio,
+                    "profileCompleted": True,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+        await ensure_campus_for_student(
+            db,
+            college=payload.college.strip(),
+            user_email=current_user.email,
+            institution_type=payload.institutionType,
+            city=city,
+            state=state,
+        )
+
+    return _serialize_student(doc)
 
 
 @router.get("/students/{student_id}", summary="Get student profile by ID")
@@ -693,6 +773,7 @@ _UNIVERSITY_DEFAULT_BRANCHES: dict[str, list[str]] = {
 }
 
 _STANDARD_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
+_SCHOOL_YEARS = ["Class 9", "Class 10", "Class 11", "Class 12"]
 
 
 @router.get("/universities", summary="List universities with branches, years, and students by department")
@@ -709,21 +790,27 @@ async def list_universities_with_students(
         uni_name = str(uni.get("name", ""))
         uni_short = str(uni.get("short", ""))
         aliases = {uni_name.strip().lower(), uni_short.strip().lower()}
+        is_school = str(uni.get("type") or "").strip().lower() == "school"
+        is_auto_created = bool(uni.get("autoCreated"))
 
         matched_students = [
-            student
+            _serialize_student(student)
             for student in students
             if str(student.get("college", "")).strip().lower() in aliases
         ]
 
+        if uni_name in _UNIVERSITY_DEFAULT_BRANCHES:
+            default_branches = _UNIVERSITY_DEFAULT_BRANCHES[uni_name]
+        elif is_auto_created or is_school:
+            default_branches = []
+        else:
+            default_branches = ["Computer Science", "Information Technology", "Electronics & Communication"]
+
         dept_map: dict[str, list[dict[str, Any]]] = {
-            branch: []
-            for branch in _UNIVERSITY_DEFAULT_BRANCHES.get(
-                uni_name,
-                ["Computer Science", "Information Technology", "Electronics & Communication"],
-            )
+            branch: [] for branch in default_branches
         }
-        year_counts: dict[str, int] = {year: 0 for year in _STANDARD_YEARS}
+        base_years = _SCHOOL_YEARS if is_school else _STANDARD_YEARS
+        year_counts: dict[str, int] = {year: 0 for year in base_years}
 
         for student in matched_students:
             dept = str(student.get("department") or "General").strip()
@@ -747,6 +834,7 @@ async def list_universities_with_students(
                 }
             )
 
+        registered_count = sum(1 for st in matched_students if st.get("isRegistered"))
         item = dict(uni)
         member_emails = list(item.get("memberEmails") or [])
         item["memberCount"] = len(member_emails)
@@ -754,6 +842,8 @@ async def list_universities_with_students(
         item["totalBranches"] = len(departments)
         item["years"] = list(year_counts.keys())
         item["yearCounts"] = year_counts
+        item["registeredStudentCount"] = registered_count
+        item["studentCount"] = registered_count
         item["totalStudentsInDirectory"] = len(matched_students)
         item["departments"] = departments
         item["students"] = matched_students
@@ -866,8 +956,12 @@ async def list_chat_users(
         username = str(doc.get("username") or "")
         college = str(doc.get("college") or "")
         department = str(doc.get("department") or "")
+        city = str(doc.get("city") or "")
+        state = str(doc.get("state") or "")
+        year = str(doc.get("year") or "")
+        institution_type = str(doc.get("institutionType") or "")
         if term:
-            haystack = f"{name} {username} {email} {college} {department}".lower()
+            haystack = f"{name} {username} {email} {college} {department} {city} {state} {year} {institution_type}".lower()
             if term not in haystack:
                 continue
         results.append(
@@ -879,6 +973,10 @@ async def list_chat_users(
                 "initials": _initials(name),
                 "college": college,
                 "department": department,
+                "city": city,
+                "state": state,
+                "year": year,
+                "institutionType": institution_type,
             }
         )
     return results
