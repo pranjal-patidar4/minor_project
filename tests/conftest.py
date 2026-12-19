@@ -15,9 +15,14 @@ def fake_db() -> InMemoryDatabase:
 
 @pytest.fixture
 def client(fake_db: InMemoryDatabase, monkeypatch: pytest.MonkeyPatch):
+    from app.core.config import get_settings
+
     async def _noop() -> None:
         return None
 
+    # Keep existing legacy tests that expect immediate tokens from /auth/register green.
+    # Dedicated OTP verification tests override `require_email_verification = True`.
+    monkeypatch.setattr(get_settings(), "require_email_verification", False)
     monkeypatch.setattr("app.main.connect_to_mongo", _noop)
     monkeypatch.setattr("app.main.close_mongo_connection", _noop)
     app.dependency_overrides[get_database] = lambda: fake_db

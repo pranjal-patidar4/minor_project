@@ -85,6 +85,22 @@ export type AuthResponse = {
   user: AuthUser;
 };
 
+export type RegisterOtpResponse = {
+  verification_required: true;
+  email: string;
+  message: string;
+  expires_in_minutes: number;
+  delivery: string;
+};
+
+export type RegisterResponse = AuthResponse | RegisterOtpResponse;
+
+export function isOtpRequiredResponse(
+  res: RegisterResponse
+): res is RegisterOtpResponse {
+  return "verification_required" in res && res.verification_required === true;
+}
+
 export type DashboardData = {
   stats: {
     communities: number;
@@ -450,16 +466,36 @@ export async function registerUser(
     full_name?: string;
   },
   options?: { onRetry?: (attempt: number) => void }
-): Promise<AuthResponse> {
+): Promise<RegisterResponse> {
   return withTransientRetry(
     () =>
-      apiFetch<AuthResponse>("/auth/register", {
+      apiFetch<RegisterResponse>("/auth/register", {
         method: "POST",
         body: JSON.stringify(payload),
-        timeoutMs: 18000,
+        timeoutMs: 22000,
       }),
     { maxRetries: 2, onRetry: options?.onRetry }
   );
+}
+
+export async function verifyEmailOtp(
+  email: string,
+  otp: string
+): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>("/auth/verify-otp", {
+    method: "POST",
+    body: JSON.stringify({ email, otp }),
+  });
+}
+
+export async function resendEmailOtp(
+  email: string
+): Promise<RegisterOtpResponse> {
+  return apiFetch<RegisterOtpResponse>("/auth/resend-otp", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+    timeoutMs: 20000,
+  });
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser> {

@@ -30,7 +30,14 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
-        return str(value).strip().lower()
+        from app.core.email import is_disposable_email
+
+        normalized = str(value).strip().lower()
+        if is_disposable_email(normalized):
+            raise ValueError(
+                "Disposable or temporary email addresses are not allowed. Please use a real email address (e.g. Gmail)."
+            )
+        return normalized
 
     @field_validator("password")
     @classmethod
@@ -138,3 +145,44 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse
+
+
+class VerifyOtpRequest(BaseModel):
+    """Payload for verifying a newly registered email with a 6-digit OTP."""
+
+    email: EmailStr
+    otp: str = Field(..., min_length=6, max_length=6)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp_digits(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned.isdigit() or len(cleaned) != 6:
+            raise ValueError("OTP must be a 6-digit numeric code.")
+        return cleaned
+
+
+class ResendOtpRequest(BaseModel):
+    """Payload for requesting a fresh OTP code for an unverified account."""
+
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class RegisterOtpResponse(BaseModel):
+    """Response returned by /auth/register when email OTP verification is required."""
+
+    verification_required: bool = True
+    email: EmailStr
+    message: str
+    expires_in_minutes: int
+    delivery: str = "email"

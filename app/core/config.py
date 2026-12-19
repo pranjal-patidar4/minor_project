@@ -27,6 +27,24 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
+    # Email OTP verification (for new registrations only; existing accounts are unaffected)
+    require_email_verification: bool = True
+    otp_expire_minutes: int = 10
+    otp_resend_cooldown_seconds: int = 30
+    otp_max_attempts: int = 5
+
+    # Option 1: Brevo HTTPS API (recommended on Render / cloud free tiers)
+    brevo_api_key: str = ""
+    brevo_sender_email: str = ""
+    brevo_sender_name: str = "Campus Hub"
+
+    # Option 2: Gmail SMTP (works great locally with a 16-char Gmail App Password)
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+
     cors_origins: str = (
         "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,"
         "https://pranjal-patidar4.github.io"

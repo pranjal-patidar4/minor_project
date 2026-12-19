@@ -4,7 +4,6 @@ import {
   canManageTarget,
   cleanupFakeContent,
   createAnnouncement,
-  deleteAnnouncement,
   fetchAdminOverview,
   isAnyAdmin,
   resolveApiUrl,
@@ -364,30 +363,6 @@ function AdminPanel({
       setFeedback({ type: "error", text: errMsg });
     } finally {
       setPublishingNotice(false);
-    }
-  };
-
-  const handleDeleteNotice = async (announcementId: number) => {
-    try {
-      await deleteAnnouncement(announcementId);
-      setOverview((prev) =>
-        prev
-          ? {
-              ...prev,
-              counts: {
-                ...prev.counts,
-                announcements: Math.max(0, prev.counts.announcements - 1),
-              },
-              announcements: prev.announcements.filter((a) => a.id !== announcementId),
-            }
-          : prev
-      );
-      setNoticeFeedback({ type: "success", text: "Announcement removed." });
-    } catch (err) {
-      setNoticeFeedback({
-        type: "error",
-        text: err instanceof Error ? err.message : "Could not delete announcement.",
-      });
     }
   };
 
@@ -941,92 +916,53 @@ function AdminPanel({
               </div>
             </form>
 
-            <div className="wp-card" style={{ marginBottom: "20px" }}>
-              <div className="wp-meta-row" style={{ marginBottom: "10px" }}>
-                <h3 style={{ margin: 0 }}>Recent Published Notices</h3>
-                <span className="wp-badge">{overview?.announcements.length ?? 0}</span>
-              </div>
-              {!overview || overview.announcements.length === 0 ? (
-                <p style={{ margin: 0 }}>No announcements published yet.</p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                  {overview.announcements.slice(0, 6).map((item) => {
-                    const canDeleteItem =
-                      !isGuest &&
-                      canManageTarget(currentUser, item.sourceType, item.sourceName);
-                    return (
-                      <div
-                        key={item.id}
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "10px",
-                          background: "var(--sc-surface-alt)",
-                          border: "1px solid var(--sc-border)",
-                        }}
-                      >
-                        <div className="wp-meta-row" style={{ marginBottom: "4px", flexWrap: "wrap" }}>
-                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                            <span className="wp-badge">{item.tag}</span>
-                            {item.sourceName && (
-                              <span className="wp-badge">
-                                {item.sourceType === "community" ? "👥" : "🏫"} {item.sourceName}
-                              </span>
-                            )}
-                          </div>
-                          <span>{item.time}</span>
-                        </div>
-                        <strong style={{ color: "var(--sc-text)", fontSize: "13px", display: "block" }}>
-                          {item.title}
-                        </strong>
-                        <div className="wp-meta-row" style={{ marginTop: "6px" }}>
-                          <small style={{ color: "var(--sc-text-soft)" }}>
-                            {item.author ? `Published by ${item.author}` : "Official Notice"}
-                          </small>
-                          {canDeleteItem && (
-                            <button
-                              type="button"
-                              className="wp-secondary-btn"
-                              style={{ padding: "4px 10px", fontSize: "12px" }}
-                              onClick={() => handleDeleteNotice(item.id)}
-                            >
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
             <div className="wp-card">
               <h3>College &amp; Community Admins Overview</h3>
-              <p>Assigned admins per community and college.</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                {collegeOptions.map((college) => {
-                  const admins = (overview?.users ?? [])
-                    .filter((u) => u.role === "admin" || (u.adminColleges ?? []).includes(college))
-                    .map((u) => u.full_name || u.username);
+              <p>Only campuses and communities with an explicitly assigned admin are shown.</p>
+              {(() => {
+                const assignedCollegeRows = collegeOptions
+                  .map((college) => ({
+                    name: college,
+                    admins: (overview?.users ?? [])
+                      .filter((u) => (u.adminColleges ?? []).includes(college))
+                      .map((u) => u.full_name || u.username),
+                  }))
+                  .filter((row) => row.admins.length > 0);
+
+                const assignedCommunityRows = communityOptions
+                  .map((comm) => ({
+                    name: comm,
+                    admins: (overview?.users ?? [])
+                      .filter((u) => (u.adminCommunities ?? []).includes(comm))
+                      .map((u) => u.full_name || u.username),
+                  }))
+                  .filter((row) => row.admins.length > 0);
+
+                if (assignedCollegeRows.length === 0 && assignedCommunityRows.length === 0) {
                   return (
-                    <div className="wp-meta-row" key={`ov-col-${college}`}>
-                      <strong style={{ color: "var(--sc-text)" }}>🏫 {college}</strong>
-                      <span>{admins.length > 0 ? admins.join(", ") : "No admin assigned"}</span>
-                    </div>
+                    <p style={{ margin: 0 }}>
+                      No specific campus or community admins assigned yet.
+                    </p>
                   );
-                })}
-                {communityOptions.map((comm) => {
-                  const admins = (overview?.users ?? [])
-                    .filter((u) => u.role === "admin" || (u.adminCommunities ?? []).includes(comm))
-                    .map((u) => u.full_name || u.username);
-                  return (
-                    <div className="wp-meta-row" key={`ov-com-${comm}`}>
-                      <strong style={{ color: "var(--sc-text)" }}>👥 {comm}</strong>
-                      <span>{admins.length > 0 ? admins.join(", ") : "No admin assigned"}</span>
-                    </div>
-                  );
-                })}
-              </div>
+                }
+
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {assignedCollegeRows.map((row) => (
+                      <div className="wp-meta-row" key={`ov-col-${row.name}`}>
+                        <strong style={{ color: "var(--sc-text)" }}>🏫 {row.name}</strong>
+                        <span>{row.admins.join(", ")}</span>
+                      </div>
+                    ))}
+                    {assignedCommunityRows.map((row) => (
+                      <div className="wp-meta-row" key={`ov-com-${row.name}`}>
+                        <strong style={{ color: "var(--sc-text)" }}>👥 {row.name}</strong>
+                        <span>{row.admins.join(", ")}</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </section>
         </div>

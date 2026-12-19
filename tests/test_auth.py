@@ -167,3 +167,88 @@ def test_seed_demo_enables_demo_student_login(client) -> None:
     assert login.status_code == 200
     assert login.json()["user"]["email"] == "aarav@campus.edu"
 
+
+def test_disposable_email_rejected_on_register(client) -> None:
+    resp = _register_user(client, username="temp_user", email="fake@mailinator.com")
+    assert resp.status_code == 422
+
+
+def test_new_registration_otp_verification_flow_and_existing_account_untouched(
+    client, fake_db, monkeypatch
+) -> None:
+    from app.core.config import get_settings
+
+    # 1. Simulate an existing legacy account without `is_verified`
+    reg_legacy = _register_user(
+        client, username="legacy_user", email="legacy@gmail.com"
+    )
+    assert reg_legacy.status_code == 201
+    fake_db["users"].docs[0].pop("is_verified", None)
+
+    # 2. Enable email OTP verification for NEW signups
+    captured: dict[str, str] = {}
+
+    async def _fake_send_otp(*, to_email: str, otp: str, recipient_name: str, expire_minutes: int) -> str:
+        captured["email"] = to_email
+        captured["otp"] = otp
+        return "brevo"
+
+    monkeypatch.setattr(get_settings(), "require_email_verification", True)
+    monkeypatch.setattr("app.routers.auth.send_otp_email", _fake_send_otp)
+
+    # Existing legacy account still logs in normally!
+    legacy_login = client.post(
+        "/auth/login",
+        json={"email": "legacy@gmail.com", "password": "StrongPass123!"},
+    )
+    assert legacy_login.status_code == 200
+    assert "access_token" in legacy_login.json()
+
+    # New registration requires OTP (no access token yet)
+    new_reg = _register_user(
+        client, username="new_gmail_user", email="student.real@gmail.com"
+    )
+    assert new_reg.status_code == 201
+    assert new_reg.json()["verification_required"] is True
+    assert "access_token" not in new_reg.json()
+    assert captured["email"] == "student.real@gmail.com"
+    assert len(captured["otp"]) == 6
+
+    # Login blocked before OTP verified
+    blocked_login = client.post(
+        "/auth/login",
+        json={"email": "student.real@gmail.com", "password": "StrongPass123!"},
+    )
+    assert blocked_login.status_code == 403
+
+    # Resend cooldown enforced right after initial send
+    cooldown = client.post(
+        "/auth/resend-otp",
+        json={"email": "student.real@gmail.com"},
+    )
+    assert cooldown.status_code == 429
+
+    # Wrong OTP rejected
+    wrong_otp = "000000" if captured["otp"] != "000000" else "111111"
+    bad_verify = client.post(
+        "/auth/verify-otp",
+        json={"email": "student.real@gmail.com", "otp": wrong_otp},
+    )
+    assert bad_verify.status_code == 400
+
+    # Correct OTP verifies account and returns JWT token
+    good_verify = client.post(
+        "/auth/verify-otp",
+        json={"email": "student.real@gmail.com", "otp": captured["otp"]},
+    )
+    assert good_verify.status_code == 200
+    assert "access_token" in good_verify.json()
+    assert good_verify.json()["user"]["email"] == "student.real@gmail.com"
+
+    # Now normal login works seamlessly
+    after_login = client.post(
+        "/auth/login",
+        json={"email": "student.real@gmail.com", "password": "StrongPass123!"},
+    )
+    assert after_login.status_code == 200
+

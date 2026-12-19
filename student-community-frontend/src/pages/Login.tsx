@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { loginUser, warmUpBackend, type AuthUser } from "../lib/api";
+import {
+  loginUser,
+  resendEmailOtp,
+  verifyEmailOtp,
+  warmUpBackend,
+  type AuthUser,
+} from "../lib/api";
 import "./Login.css";
 
 function GraduationIcon() {
@@ -42,6 +48,10 @@ function Login({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [infoMessage, setInfoMessage] = useState("");
+  const [needsOtpVerify, setNeedsOtpVerify] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpLoading, setOtpLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState("Logging in...");
   const isSubmittingRef = useRef(false);
@@ -55,6 +65,8 @@ function Login({
     if (isSubmittingRef.current) return;
 
     setError("");
+    setInfoMessage("");
+    setNeedsOtpVerify(false);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
@@ -76,10 +88,47 @@ function Login({
       });
       onAuthSuccess(response.access_token, response.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to login right now.");
+      const msg = err instanceof Error ? err.message : "Unable to login right now.";
+      setError(msg);
+      if (msg.toLowerCase().includes("verify your email")) {
+        setNeedsOtpVerify(true);
+      }
     } finally {
       isSubmittingRef.current = false;
       setLoading(false);
+    }
+  };
+
+  const handleSendPendingOtp = async () => {
+    setError("");
+    setInfoMessage("");
+    setOtpLoading(true);
+    try {
+      const res = await resendEmailOtp(email.trim());
+      setInfoMessage(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send verification code.");
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyPendingOtp = async () => {
+    setError("");
+    setInfoMessage("");
+    const cleaned = otpCode.trim();
+    if (!/^\d{6}$/.test(cleaned)) {
+      setError("Please enter the 6-digit OTP code.");
+      return;
+    }
+    setOtpLoading(true);
+    try {
+      const response = await verifyEmailOtp(email.trim(), cleaned);
+      onAuthSuccess(response.access_token, response.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid OTP code.");
+    } finally {
+      setOtpLoading(false);
     }
   };
 
@@ -208,6 +257,88 @@ function Login({
                 }}
               >
                 {error}
+              </div>
+            )}
+
+            {infoMessage && (
+              <div
+                role="status"
+                style={{
+                  marginBottom: "14px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "var(--sc-success-bg)",
+                  border: "1px solid var(--sc-success-border)",
+                  color: "var(--sc-success-text)",
+                  fontSize: "13px",
+                }}
+              >
+                {infoMessage}
+              </div>
+            )}
+
+            {needsOtpVerify && (
+              <div
+                style={{
+                  marginBottom: "14px",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  background: "var(--sc-surface-alt)",
+                  border: "1px solid var(--sc-border-strong)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div className="login-input" style={{ margin: 0 }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Enter 6-digit OTP"
+                    value={otpCode}
+                    onChange={(e) =>
+                      setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    style={{ letterSpacing: "4px", fontWeight: 700, textAlign: "center" }}
+                  />
+                </div>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    disabled={otpLoading}
+                    onClick={handleVerifyPendingOtp}
+                    style={{
+                      padding: "7px 12px",
+                      borderRadius: "8px",
+                      border: "none",
+                      background: "#7545d6",
+                      color: "#fff",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {otpLoading ? "Working..." : "Verify OTP"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={otpLoading}
+                    onClick={handleSendPendingOtp}
+                    style={{
+                      padding: "7px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--sc-border-strong)",
+                      background: "var(--sc-surface)",
+                      color: "var(--sc-accent-text)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Resend OTP
+                  </button>
+                </div>
               </div>
             )}
 

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
@@ -8,6 +8,12 @@ from bson import ObjectId
 
 from app.core.config import get_settings
 from app.core.database import get_database
+from app.core.email import (
+    generate_otp,
+    hash_otp,
+    send_otp_email,
+    verify_otp_hash,
+)
 from app.core.security import (
     create_access_token,
     get_current_user,
@@ -17,13 +23,24 @@ from app.core.security import (
 from app.schemas.auth import (
     SUPER_ADMIN_EMAILS,
     LoginRequest,
+    RegisterOtpResponse,
     RegisterRequest,
+    ResendOtpRequest,
     TokenResponse,
     UpdateProfileRequest,
     UserResponse,
+    VerifyOtpRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def _build_token_response(user_doc: dict) -> TokenResponse:
@@ -40,15 +57,16 @@ def _build_token_response(user_doc: dict) -> TokenResponse:
 
 @router.post(
     "/register",
-    response_model=TokenResponse,
+    response_model=TokenResponse | RegisterOtpResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new user account",
-    description="Registers a new user with the default `member` role and returns an access token.",
+    description="Registers a new user. When email verification is enabled, sends a 6-digit OTP to verify the email before login.",
 )
 async def register(
     payload: RegisterRequest,
     db=Depends(get_database),
-) -> TokenResponse:
+) -> TokenResponse | RegisterOtpResponse:
+    settings = get_settings()
     users = db["users"]
     username_lower = payload.username.lower()
 
@@ -57,6 +75,11 @@ async def register(
     )
     if existing is not None:
         if existing.get("email") == payload.email:
+            if existing.get("is_verified") is False:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This email is already registered but not verified yet. Please verify your OTP or request a new code.",
+                )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="An account with this email already exists.",
@@ -68,6 +91,9 @@ async def register(
 
     now = datetime.now(timezone.utc)
     hashed_password = await asyncio.to_thread(hash_password, payload.password)
+    require_otp = settings.require_email_verification
+    otp_code = generate_otp() if require_otp else None
+
     user_doc = {
         "username": payload.username,
         "username_lower": username_lower,
@@ -78,9 +104,15 @@ async def register(
         "adminColleges": [],
         "adminCommunities": [],
         "is_active": True,
+        "is_verified": not require_otp,
         "created_at": now,
         "updated_at": now,
     }
+    if require_otp and otp_code:
+        user_doc["otp_hash"] = hash_otp(payload.email, otp_code)
+        user_doc["otp_expires_at"] = now + timedelta(minutes=settings.otp_expire_minutes)
+        user_doc["otp_sent_at"] = now
+        user_doc["otp_attempts"] = 0
 
     try:
         result = await users.insert_one(user_doc)
@@ -91,7 +123,175 @@ async def register(
         ) from exc
 
     user_doc["_id"] = result.inserted_id
-    return _build_token_response(user_doc)
+    if not require_otp or not otp_code:
+        return _build_token_response(user_doc)
+
+    try:
+        delivery = await send_otp_email(
+            to_email=payload.email,
+            otp=otp_code,
+            recipient_name=payload.full_name or payload.username,
+            expire_minutes=settings.otp_expire_minutes,
+        )
+    except HTTPException:
+        # Remove the unverified record if initial email delivery failed so user can retry cleanly
+        await users.delete_one({"_id": result.inserted_id})
+        raise
+
+    message = (
+        f"Verification code sent to {payload.email}. Please check your Inbox or Spam folder."
+        if delivery != "dev_console"
+        else f"Verification code generated for {payload.email} (dev mode: check backend console)."
+    )
+    return RegisterOtpResponse(
+        verification_required=True,
+        email=payload.email,
+        message=message,
+        expires_in_minutes=settings.otp_expire_minutes,
+        delivery=delivery,
+    )
+
+
+@router.post(
+    "/verify-otp",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify a newly registered email address with a 6-digit OTP",
+)
+async def verify_otp(
+    payload: VerifyOtpRequest,
+    db=Depends(get_database),
+) -> TokenResponse:
+    settings = get_settings()
+    users = db["users"]
+    user_doc = await users.find_one({"email": payload.email})
+    if user_doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this email address.",
+        )
+
+    if user_doc.get("is_verified", True):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This email is already verified. Please login normally.",
+        )
+
+    attempts = int(user_doc.get("otp_attempts") or 0)
+    if attempts >= settings.otp_max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many incorrect attempts. Please request a new OTP code.",
+        )
+
+    now = datetime.now(timezone.utc)
+    expires_at = _ensure_utc(user_doc.get("otp_expires_at"))
+    if expires_at is None or now > expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code has expired. Please request a new OTP code.",
+        )
+
+    stored_hash = str(user_doc.get("otp_hash") or "")
+    if not stored_hash or not verify_otp_hash(payload.email, payload.otp, stored_hash):
+        await users.update_one(
+            {"_id": user_doc["_id"]},
+            {"$set": {"otp_attempts": attempts + 1}},
+        )
+        remaining = max(0, settings.otp_max_attempts - (attempts + 1))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Invalid verification code. {remaining} attempt"
+                f"{'' if remaining == 1 else 's'} remaining."
+            ),
+        )
+
+    await users.update_one(
+        {"_id": user_doc["_id"]},
+        {
+            "$set": {
+                "is_verified": True,
+                "otp_hash": None,
+                "otp_expires_at": None,
+                "otp_sent_at": None,
+                "otp_attempts": 0,
+                "updated_at": now,
+            }
+        },
+    )
+    verified_doc = await users.find_one({"_id": user_doc["_id"]})
+    return _build_token_response(verified_doc)
+
+
+@router.post(
+    "/resend-otp",
+    response_model=RegisterOtpResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Resend a fresh 6-digit OTP to an unverified account",
+)
+async def resend_otp(
+    payload: ResendOtpRequest,
+    db=Depends(get_database),
+) -> RegisterOtpResponse:
+    settings = get_settings()
+    users = db["users"]
+    user_doc = await users.find_one({"email": payload.email})
+    if user_doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this email address.",
+        )
+
+    if user_doc.get("is_verified", True):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This email is already verified. Please login normally.",
+        )
+
+    now = datetime.now(timezone.utc)
+    last_sent = _ensure_utc(user_doc.get("otp_sent_at"))
+    if last_sent is not None:
+        elapsed = (now - last_sent).total_seconds()
+        if elapsed < settings.otp_resend_cooldown_seconds:
+            wait_sec = int(settings.otp_resend_cooldown_seconds - elapsed) + 1
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Please wait {wait_sec} seconds before requesting another code.",
+            )
+
+    otp_code = generate_otp()
+    delivery = await send_otp_email(
+        to_email=payload.email,
+        otp=otp_code,
+        recipient_name=str(user_doc.get("full_name") or user_doc.get("username") or "Student"),
+        expire_minutes=settings.otp_expire_minutes,
+    )
+    await users.update_one(
+        {"_id": user_doc["_id"]},
+        {
+            "$set": {
+                "otp_hash": hash_otp(payload.email, otp_code),
+                "otp_expires_at": now + timedelta(minutes=settings.otp_expire_minutes),
+                "otp_sent_at": now,
+                "otp_attempts": 0,
+                "updated_at": now,
+            }
+        },
+    )
+
+    message = (
+        f"A new verification code has been sent to {payload.email}. Please check your Inbox or Spam folder."
+        if delivery != "dev_console"
+        else f"New verification code generated for {payload.email} (dev mode: check backend console)."
+    )
+    return RegisterOtpResponse(
+        verification_required=True,
+        email=payload.email,
+        message=message,
+        expires_in_minutes=settings.otp_expire_minutes,
+        delivery=delivery,
+    )
 
 
 @router.post(
@@ -124,6 +324,14 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Inactive user account.",
+        )
+
+    # Existing accounts created before OTP verification have no `is_verified` field
+    # and remain fully accessible. Only new unverified signups are asked to verify.
+    if user_doc.get("is_verified") is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address with the OTP code before logging in.",
         )
 
     return _build_token_response(user_doc)

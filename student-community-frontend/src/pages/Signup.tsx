@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { registerUser, warmUpBackend, type AuthUser } from "../lib/api";
+import {
+  isOtpRequiredResponse,
+  registerUser,
+  resendEmailOtp,
+  verifyEmailOtp,
+  warmUpBackend,
+  type AuthUser,
+} from "../lib/api";
 import "./Login.css";
 import "./Signup.css";
 
@@ -46,19 +53,34 @@ function Signup({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [infoMessage, setInfoMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState("Creating Account...");
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     void warmUpBackend();
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
   const handleSignup = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSubmittingRef.current) return;
 
     setError("");
+    setInfoMessage("");
 
     const cleanedUsername = username.trim();
     if (!/^[a-zA-Z0-9_-]{3,30}$/.test(cleanedUsername)) {
@@ -91,12 +113,62 @@ function Signup({
           onRetry: () => setLoadingLabel("Waking up server, retrying..."),
         }
       );
-      onAuthSuccess(response.access_token, response.user, true);
+      if (isOtpRequiredResponse(response)) {
+        setOtpEmail(response.email);
+        setOtpCode("");
+        setInfoMessage(response.message);
+        setResendCooldown(30);
+        setOtpStep(true);
+      } else {
+        onAuthSuccess(response.access_token, response.user, true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create account.");
     } finally {
       isSubmittingRef.current = false;
       setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isSubmittingRef.current) return;
+
+    setError("");
+    setInfoMessage("");
+    const cleanedOtp = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setError("Please enter the 6-digit numeric verification code.");
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    setLoading(true);
+    setLoadingLabel("Verifying OTP...");
+    try {
+      const response = await verifyEmailOtp(otpEmail, cleanedOtp);
+      onAuthSuccess(response.access_token, response.user, true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid verification code.");
+    } finally {
+      isSubmittingRef.current = false;
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resending || resendCooldown > 0 || !otpEmail) return;
+    setError("");
+    setInfoMessage("");
+    setResending(true);
+    try {
+      const response = await resendEmailOtp(otpEmail);
+      setInfoMessage(response.message);
+      setResendCooldown(30);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resend OTP.");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -205,11 +277,132 @@ function Signup({
       <section className="login-right signup-right">
         <div className="login-form-container signup-form-container">
           <div className="login-form-heading signup-heading">
-            <h2>Create Account</h2>
-            <p>Join your campus community today.</p>
+            <h2>{otpStep ? "Verify Your Email" : "Create Account"}</h2>
+            <p>
+              {otpStep
+                ? `Enter the 6-digit code sent to ${otpEmail}.`
+                : "Join your campus community today."}
+            </p>
           </div>
 
-          <form onSubmit={handleSignup}>
+          {otpStep ? (
+            <form onSubmit={handleVerifyOtp}>
+              {error && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: "14px",
+                    padding: "10px 14px",
+                    borderRadius: "10px",
+                    background: "var(--sc-error-bg)",
+                    border: "1px solid var(--sc-error-border)",
+                    color: "var(--sc-error-text)",
+                    fontSize: "13px",
+                  }}
+                >
+                  {error}
+                </div>
+              )}
+
+              {infoMessage && (
+                <div
+                  role="status"
+                  style={{
+                    marginBottom: "14px",
+                    padding: "10px 14px",
+                    borderRadius: "10px",
+                    background: "var(--sc-success-bg)",
+                    border: "1px solid var(--sc-success-border)",
+                    color: "var(--sc-success-text)",
+                    fontSize: "13px",
+                  }}
+                >
+                  {infoMessage}
+                </div>
+              )}
+
+              <div className="login-field">
+                <label htmlFor="signup-otp">6-Digit Verification Code</label>
+                <div className="login-input">
+                  <input
+                    id="signup-otp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Enter 6-digit OTP"
+                    value={otpCode}
+                    onChange={(e) =>
+                      setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    style={{ letterSpacing: "6px", fontWeight: 700, textAlign: "center" }}
+                    required
+                  />
+                </div>
+                <small style={{ color: "var(--sc-text-muted)", fontSize: "12px", display: "block", marginTop: "6px" }}>
+                  Code expires in 10 minutes. Check your Inbox or Spam folder.
+                </small>
+              </div>
+
+              <button
+                type="submit"
+                className="login-submit signup-submit"
+                disabled={loading}
+              >
+                {loading && <span className="login-spinner" aria-hidden="true"></span>}
+                {loading ? loadingLabel : "Verify & Continue"}
+                {!loading && <span>→</span>}
+              </button>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: "14px",
+                  fontSize: "13px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={resending || resendCooldown > 0}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "var(--sc-accent-text)",
+                    fontWeight: 600,
+                    cursor: resending || resendCooldown > 0 ? "not-allowed" : "pointer",
+                    opacity: resending || resendCooldown > 0 ? 0.6 : 1,
+                    padding: 0,
+                  }}
+                >
+                  {resending
+                    ? "Sending..."
+                    : resendCooldown > 0
+                      ? `Resend code in ${resendCooldown}s`
+                      : "Resend OTP"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpStep(false);
+                    setError("");
+                    setInfoMessage("");
+                  }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "var(--sc-text-muted)",
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                >
+                  ← Change email
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleSignup}>
             {error && (
               <div
                 role="alert"
@@ -320,7 +513,8 @@ function Signup({
               {loading ? loadingLabel : "Create Account"}
               {!loading && <span>→</span>}
             </button>
-          </form>
+            </form>
+          )}
 
           <div className="login-register">
             Already have an account?
