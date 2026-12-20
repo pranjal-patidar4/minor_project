@@ -4,6 +4,7 @@ import {
   canManageTarget,
   cleanupFakeContent,
   createAnnouncement,
+  deleteAdminUser,
   fetchAdminOverview,
   isAnyAdmin,
   resolveApiUrl,
@@ -61,6 +62,7 @@ function AdminPanel({
   const [savingScopes, setSavingScopes] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
   const [emailSearch, setEmailSearch] = useState("");
   const [emailPage, setEmailPage] = useState(1);
   const EMAILS_PER_PAGE = 10;
@@ -265,6 +267,51 @@ function AdminPanel({
         type: "error",
         text: err instanceof Error ? err.message : "Could not update role.",
       });
+    }
+  };
+
+  const handleDeleteUser = async (user: AuthUser) => {
+    if (!isGlobalAdmin || !currentUser) {
+      setFeedback({ type: "error", text: "Only Super Admin can delete accounts." });
+      return;
+    }
+    const label = user.full_name || user.username || user.email;
+    const confirmed = window.confirm(
+      `Delete account for ${label} (${user.email})?\nThis will permanently remove their login and student profile.`
+    );
+    if (!confirmed) return;
+
+    setDeletingUserId(user.id);
+    setFeedback(null);
+    try {
+      await deleteAdminUser(user.id);
+      setOverview((prev) => {
+        if (!prev) return prev;
+        const nextUsers = prev.users.filter((u) => u.id !== user.id);
+        return {
+          ...prev,
+          users: nextUsers,
+          counts: {
+            ...prev.counts,
+            users: Math.max(0, nextUsers.length),
+          },
+        };
+      });
+      if (selectedUserId === user.id) {
+        const remaining = (overview?.users ?? []).filter((u) => u.id !== user.id);
+        syncScopeSelection(remaining[0]);
+      }
+      setFeedback({
+        type: "success",
+        text: `Deleted account ${user.email}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not delete account.",
+      });
+    } finally {
+      setDeletingUserId(null);
     }
   };
 
@@ -758,15 +805,48 @@ function AdminPanel({
                       <tr>
                         <th>Name</th>
                         <th>Email</th>
+                        {isGlobalAdmin && <th style={{ textAlign: "right" }}>Action</th>}
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedEmailUsers.map((user) => (
-                        <tr key={user.id}>
-                          <td>{user.full_name || user.username}</td>
-                          <td style={{ color: "var(--sc-text-muted)" }}>{user.email}</td>
-                        </tr>
-                      ))}
+                      {paginatedEmailUsers.map((user) => {
+                        const isProtected =
+                          user.id === currentUser?.id ||
+                          user.email.toLowerCase() === "pranjal@example.com" ||
+                          user.email.toLowerCase() === "pranjal@exmaple.com";
+                        return (
+                          <tr key={user.id}>
+                            <td>{user.full_name || user.username}</td>
+                            <td style={{ color: "var(--sc-text-muted)" }}>{user.email}</td>
+                            {isGlobalAdmin && (
+                              <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                {isProtected ? (
+                                  <small style={{ color: "var(--sc-text-muted)" }}>Protected</small>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={deletingUserId === user.id}
+                                    onClick={() => handleDeleteUser(user)}
+                                    style={{
+                                      padding: "5px 11px",
+                                      borderRadius: "8px",
+                                      border: "1px solid var(--sc-error-border)",
+                                      background: "var(--sc-error-bg)",
+                                      color: "var(--sc-error-text)",
+                                      fontSize: "12px",
+                                      fontWeight: 600,
+                                      cursor: deletingUserId === user.id ? "not-allowed" : "pointer",
+                                      opacity: deletingUserId === user.id ? 0.6 : 1,
+                                    }}
+                                  >
+                                    {deletingUserId === user.id ? "Deleting..." : "Delete"}
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

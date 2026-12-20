@@ -1516,3 +1516,88 @@ def test_create_community_and_university_requests_to_global_admin_and_unique_nam
         ).status_code
         == 409
     )
+
+
+def test_super_admin_can_delete_user_account_and_cleanup_links(client, fake_db) -> None:
+    # Seed primary Super Admin and a regular student member
+    owner_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "owner_del",
+            "email": "pranjal@example.com",
+            "password": "OwnerPass123!",
+            "full_name": "Pranjal",
+        },
+    ).json()
+    owner_headers = {"Authorization": f"Bearer {owner_reg['access_token']}"}
+    owner_id = owner_reg["user"]["id"]
+
+    stu_reg = client.post(
+        "/auth/register",
+        json={
+            "username": "temp_student",
+            "email": "temp.student@gmail.com",
+            "password": "StudentPass123!",
+            "full_name": "Temp Student",
+        },
+    ).json()
+    stu_headers = {"Authorization": f"Bearer {stu_reg['access_token']}"}
+    stu_id = stu_reg["user"]["id"]
+
+    # Give student a profile, notification, and campus/community memberships
+    client.patch(
+        "/auth/me",
+        headers=stu_headers,
+        json={
+            "full_name": "Temp Student",
+            "college": "Acropolis Institute",
+            "department": "CSE",
+        },
+    )
+    fake_db["universities"].docs.append(
+        {"id": 901, "name": "Acropolis Institute", "memberEmails": ["temp.student@gmail.com", "keep@example.com"]}
+    )
+    fake_db["communities"].docs.append(
+        {"id": 902, "name": "AI Club", "memberEmails": ["TEMP.STUDENT@GMAIL.COM", "keep@example.com"]}
+    )
+    fake_db["notifications"].docs.append(
+        {"id": 903, "recipientEmail": "temp.student@gmail.com", "title": "Welcome"}
+    )
+
+    # Regular member cannot delete accounts
+    assert (
+        client.delete(f"/admin/users/{stu_id}", headers=stu_headers).status_code == 403
+    )
+
+    # Super Admin cannot delete self (primary owner)
+    assert (
+        client.delete(f"/admin/users/{owner_id}", headers=owner_headers).status_code
+        == 400
+    )
+
+    # Super Admin deletes the regular student account cleanly
+    deleted = client.delete(f"/admin/users/{stu_id}", headers=owner_headers)
+    assert deleted.status_code == 200
+    assert deleted.json() == {
+        "status": "deleted",
+        "id": stu_id,
+        "email": "temp.student@gmail.com",
+    }
+
+    # Deleted user can no longer log in and linked data is cleaned up
+    assert (
+        client.post(
+            "/auth/login",
+            json={"email": "temp.student@gmail.com", "password": "StudentPass123!"},
+        ).status_code
+        == 401
+    )
+    assert all(s.get("email") != "temp.student@gmail.com" for s in fake_db["students"].docs)
+    assert all(
+        n.get("recipientEmail") != "temp.student@gmail.com"
+        for n in fake_db["notifications"].docs
+    )
+    uni = next(u for u in fake_db["universities"].docs if u["id"] == 901)
+    assert uni["memberEmails"] == ["keep@example.com"]
+    comm = next(c for c in fake_db["communities"].docs if c["id"] == 902)
+    assert comm["memberEmails"] == ["keep@example.com"]

@@ -2337,6 +2337,56 @@ async def update_user_role(
     return UserResponse.from_mongo(updated_doc).model_dump()
 
 
+@router.delete(
+    "/admin/users/{user_id}",
+    summary="Delete a user account and linked student profile (Super Admin only)",
+)
+async def delete_user_account(
+    user_id: str,
+    current_user: UserResponse = Depends(get_current_user),
+    db=Depends(get_database),
+) -> dict[str, str]:
+    _require_admin(current_user, "Only Super Admin can delete user accounts.")
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user ID.")
+
+    target_doc = await db["users"].find_one({"_id": ObjectId(user_id)})
+    if target_doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    target_email = str(target_doc.get("email", "")).strip().lower()
+    if str(target_doc["_id"]) == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot delete your own Super Admin account.",
+        )
+    if target_email in SUPER_ADMIN_EMAILS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Primary owner Super Admin account cannot be deleted.",
+        )
+
+    await db["users"].delete_one({"_id": ObjectId(user_id)})
+    await db["students"].delete_many({"userId": user_id})
+    if target_email:
+        await db["students"].delete_many({"email": target_email})
+        await db["notifications"].delete_many({"recipientEmail": target_email})
+
+        # Remove the deleted user's email from joined campuses and communities.
+        for col_name in ("universities", "communities"):
+            docs = await db[col_name].find({}, {"_id": 0, "id": 1, "memberEmails": 1}).to_list(500)
+            for doc in docs:
+                members = list(doc.get("memberEmails") or [])
+                filtered = [m for m in members if str(m or "").strip().lower() != target_email]
+                if len(filtered) != len(members):
+                    await db[col_name].update_one(
+                        {"id": doc["id"]},
+                        {"$set": {"memberEmails": filtered}},
+                    )
+
+    return {"status": "deleted", "id": user_id, "email": target_email}
+
+
 @router.patch(
     "/admin/users/{user_id}/scopes",
     summary="Assign specific Colleges and Communities a user administers",

@@ -1022,6 +1022,15 @@ export async function updateUserAdminScopes(
   });
 }
 
+export async function deleteAdminUser(
+  userId: string
+): Promise<{ status: string; id: string; email: string }> {
+  return apiFetch<{ status: string; id: string; email: string }>(
+    `/admin/users/${userId}`,
+    { method: "DELETE" }
+  );
+}
+
 export type AdminMemberSummary = {
   id: string;
   name: string;
