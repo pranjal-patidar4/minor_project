@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,6 +10,7 @@ from bson import ObjectId
 from app.core.config import get_settings
 from app.core.database import get_database
 from app.core.email import (
+    EmailQuotaExceededError,
     generate_otp,
     hash_otp,
     send_otp_email,
@@ -33,6 +35,7 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+logger = logging.getLogger(__name__)
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -133,6 +136,29 @@ async def register(
             recipient_name=payload.full_name or payload.username,
             expire_minutes=settings.otp_expire_minutes,
         )
+    except EmailQuotaExceededError:
+        # Daily Brevo limit exhausted — allow direct registration without OTP
+        # so new signups are never blocked.
+        logger.warning(
+            "Brevo OTP limit reached for %s; completing registration without OTP.",
+            payload.email,
+        )
+        await users.update_one(
+            {"_id": result.inserted_id},
+            {
+                "$set": {
+                    "is_verified": True,
+                    "otp_hash": None,
+                    "otp_expires_at": None,
+                    "otp_sent_at": None,
+                    "otp_attempts": 0,
+                    "otp_skipped_reason": "quota_exceeded",
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+        verified_doc = await users.find_one({"_id": result.inserted_id})
+        return _build_token_response(verified_doc)
     except HTTPException:
         # Remove the unverified record if initial email delivery failed so user can retry cleanly
         await users.delete_one({"_id": result.inserted_id})
@@ -261,12 +287,18 @@ async def resend_otp(
             )
 
     otp_code = generate_otp()
-    delivery = await send_otp_email(
-        to_email=payload.email,
-        otp=otp_code,
-        recipient_name=str(user_doc.get("full_name") or user_doc.get("username") or "Student"),
-        expire_minutes=settings.otp_expire_minutes,
-    )
+    try:
+        delivery = await send_otp_email(
+            to_email=payload.email,
+            otp=otp_code,
+            recipient_name=str(user_doc.get("full_name") or user_doc.get("username") or "Student"),
+            expire_minutes=settings.otp_expire_minutes,
+        )
+    except EmailQuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Daily OTP email limit has been reached. Please try again later.",
+        ) from exc
     await users.update_one(
         {"_id": user_doc["_id"]},
         {

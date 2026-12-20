@@ -14,6 +14,31 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+
+class EmailQuotaExceededError(Exception):
+    """Raised when the email provider's daily/credit quota is exhausted."""
+
+
+_QUOTA_KEYWORDS = (
+    "credit",
+    "quota",
+    "limit",
+    "exhausted",
+    "exceeded",
+    "rate_limit",
+    "too many requests",
+    "not_enough_credits",
+)
+
+
+def _is_brevo_quota_error(status_code: int, body_text: str) -> bool:
+    if status_code in (402, 429):
+        return True
+    if status_code in (400, 403):
+        lowered = (body_text or "").lower()
+        return any(keyword in lowered for keyword in _QUOTA_KEYWORDS)
+    return False
+
 # Common disposable / throwaway email domains rejected on new signups.
 DISPOSABLE_EMAIL_DOMAINS = {
     "10minutemail.com",
@@ -148,6 +173,15 @@ async def send_otp_email(
                     },
                 )
             if resp.status_code >= 400:
+                if _is_brevo_quota_error(resp.status_code, resp.text):
+                    logger.warning(
+                        "Brevo OTP quota/limit reached (%s): %s",
+                        resp.status_code,
+                        resp.text,
+                    )
+                    raise EmailQuotaExceededError(
+                        "Brevo email sending limit has been reached."
+                    )
                 logger.error("Brevo OTP send failed (%s): %s", resp.status_code, resp.text)
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,

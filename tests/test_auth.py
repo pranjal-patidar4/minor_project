@@ -252,3 +252,150 @@ def test_new_registration_otp_verification_flow_and_existing_account_untouched(
     )
     assert after_login.status_code == 200
 
+
+def test_register_falls_back_without_otp_when_brevo_quota_exceeded(
+    client, fake_db, monkeypatch
+) -> None:
+    from app.core.config import get_settings
+    from app.core.email import EmailQuotaExceededError
+
+    async def _quota_exceeded_send(**kwargs) -> str:
+        raise EmailQuotaExceededError("Brevo email sending limit has been reached.")
+
+    monkeypatch.setattr(get_settings(), "require_email_verification", True)
+    monkeypatch.setattr("app.routers.auth.send_otp_email", _quota_exceeded_send)
+
+    resp = _register_user(
+        client, username="quota_user", email="quota.student@gmail.com"
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert "access_token" in data
+    assert data["user"]["email"] == "quota.student@gmail.com"
+
+    saved = fake_db["users"].docs[0]
+    assert saved["is_verified"] is True
+    assert saved["otp_hash"] is None
+    assert saved["otp_skipped_reason"] == "quota_exceeded"
+
+    # Normal login works right away
+    login = client.post(
+        "/auth/login",
+        json={"email": "quota.student@gmail.com", "password": "StrongPass123!"},
+    )
+    assert login.status_code == 200
+
+
+def test_brevo_quota_error_detection_and_invalid_key_still_fails(
+    client, fake_db, monkeypatch
+) -> None:
+    import asyncio
+    import httpx
+    import pytest
+    from app.core.config import get_settings
+    from app.core.email import EmailQuotaExceededError, _is_brevo_quota_error, send_otp_email
+    from fastapi import HTTPException
+
+    assert _is_brevo_quota_error(402, "Payment Required") is True
+    assert _is_brevo_quota_error(429, "Too many requests") is True
+    assert _is_brevo_quota_error(400, '{"code":"not_enough_credits"}') is True
+    assert _is_brevo_quota_error(403, '{"message":"Daily limit exceeded"}') is True
+    assert _is_brevo_quota_error(401, '{"message":"Key not found"}') is False
+    assert _is_brevo_quota_error(403, '{"message":"IP not whitelisted"}') is False
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "brevo_api_key", "fake-test-key")
+    monkeypatch.setattr(settings, "brevo_sender_email", "sender@example.com")
+    monkeypatch.setattr(settings, "require_email_verification", True)
+
+    class _FakeResp:
+        def __init__(self, status_code: int, text: str) -> None:
+            self.status_code = status_code
+            self.text = text
+
+    class _FakeClient:
+        def __init__(self, status_code: int, text: str) -> None:
+            self._resp = _FakeResp(status_code, text)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return self._resp
+
+    # Invalid API key (401) must still fail with 502 and clean up the user doc
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda timeout=15.0: _FakeClient(401, '{"message":"Key not found"}'),
+    )
+    failed_reg = _register_user(
+        client, username="bad_key_user", email="badkey@gmail.com"
+    )
+    assert failed_reg.status_code == 502
+    assert len(fake_db["users"].docs) == 0
+
+    # Quota error (429) must raise EmailQuotaExceededError and fall back cleanly
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda timeout=15.0: _FakeClient(429, '{"message":"limit reached"}'),
+    )
+    with pytest.raises(EmailQuotaExceededError):
+        asyncio.run(
+            send_otp_email(
+                to_email="u@gmail.com",
+                otp="123456",
+                recipient_name="User",
+                expire_minutes=10,
+            )
+        )
+
+
+def test_resend_otp_returns_503_on_quota_exceeded_without_verifying(
+    client, fake_db, monkeypatch
+) -> None:
+    from datetime import datetime, timedelta, timezone
+    from app.core.config import get_settings
+    from app.core.email import EmailQuotaExceededError
+
+    async def _ok_send(**kwargs) -> str:
+        return "brevo"
+
+    monkeypatch.setattr(get_settings(), "require_email_verification", True)
+    monkeypatch.setattr("app.routers.auth.send_otp_email", _ok_send)
+
+    reg = _register_user(client, username="wait_user", email="wait@gmail.com")
+    assert reg.status_code == 201
+    fake_db["users"].docs[0]["otp_sent_at"] = datetime.now(timezone.utc) - timedelta(seconds=60)
+
+    async def _quota_send(**kwargs) -> str:
+        raise EmailQuotaExceededError("limit reached")
+
+    monkeypatch.setattr("app.routers.auth.send_otp_email", _quota_send)
+
+    resend = client.post("/auth/resend-otp", json={"email": "wait@gmail.com"})
+    assert resend.status_code == 503
+    assert fake_db["users"].docs[0]["is_verified"] is False
+
+
+def test_unverified_account_can_login_when_email_verification_disabled(
+    client, fake_db, monkeypatch
+) -> None:
+    from app.core.config import get_settings
+
+    reg = _register_user(client, username="stuck_user", email="stuck@gmail.com")
+    assert reg.status_code == 201
+    fake_db["users"].docs[0]["is_verified"] = False
+
+    monkeypatch.setattr(get_settings(), "require_email_verification", False)
+    login = client.post(
+        "/auth/login",
+        json={"email": "stuck@gmail.com", "password": "StrongPass123!"},
+    )
+    assert login.status_code == 200
+    assert "access_token" in login.json()
+
