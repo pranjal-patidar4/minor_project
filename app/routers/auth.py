@@ -75,7 +75,7 @@ async def register(
     )
     if existing is not None:
         if existing.get("email") == payload.email:
-            if existing.get("is_verified") is False:
+            if settings.require_email_verification and existing.get("is_verified") is False:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="This email is already registered but not verified yet. Please verify your OTP or request a new code.",
@@ -327,8 +327,9 @@ async def login(
         )
 
     # Existing accounts created before OTP verification have no `is_verified` field
-    # and remain fully accessible. Only new unverified signups are asked to verify.
-    if user_doc.get("is_verified") is False:
+    # and remain fully accessible. When OTP verification is disabled via env var,
+    # also allow previously unverified signups to log in normally.
+    if get_settings().require_email_verification and user_doc.get("is_verified") is False:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Please verify your email address with the OTP code before logging in.",
